@@ -1,11 +1,508 @@
-<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
-<title>Проверка связи</title>
-<style>body{background:#101012;color:#fff;font:18px/1.5 system-ui;padding:24px}p{margin:12px 0}.ok{color:#4ccb7f}.bad{color:#ff6b6b}</style>
-<h2>Проверка связи</h2><p>Выключи VPN и Wi-Fi и открой ещё раз. Подожди 20 секунд и пришли скриншот.</p><div id="out"></div>
+<!DOCTYPE html>
+<html lang="ru"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#09090a">
+<meta name="robots" content="noindex">
+<title>Маршрут 29 декабря</title>
+<meta name="claude:search" content="Мобильный чек-лист курьерского маршрута: дома по порядку, подъезды, квартиры, фильтр по подъездам и ссылка на карту. Главный экран — список домов.">
+<style>
+@font-face{font-family:Roboto;font-weight:100 900;font-display:swap;src:url(https://cdn.jsdelivr.net/npm/@fontsource-variable/roboto@5/files/roboto-cyrillic-wght-normal.woff2) format("woff2");unicode-range:U+0301,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2116}
+@font-face{font-family:Roboto;font-weight:100 900;font-display:swap;src:url(https://cdn.jsdelivr.net/npm/@fontsource-variable/roboto@5/files/roboto-latin-wght-normal.woff2) format("woff2");unicode-range:U+0000-00FF,U+2013-2014,U+2022,U+2026,U+2039-203A,U+2116,U+2212}
+/* тёмная тема в духе рабочего приложения */
+:root{color-scheme:dark;--bg:#09090a;--card:#1e1f22;--raise:#2a2b2f;--tx:#fff;--mu:#8e9096;--ok:#1f9d55;--bad:#ff6b63;--ac:#4a9cf8;--blue:#2458f6;--soft:#1b2c40;--line:#3a3b40}
+*{box-sizing:border-box;margin:0;touch-action:manipulation}
+html,body{overscroll-behavior:none}
+[hidden]{display:none!important}
+body{background:var(--bg);color:var(--tx);font:15px/1.35 Roboto,system-ui,sans-serif;padding:0 16px calc(16px + env(safe-area-inset-bottom))}
+button,input{font-family:inherit}
+header{position:sticky;top:0;z-index:2;background:var(--bg);margin:0 -16px 12px}
+.head{display:flex;align-items:center;gap:8px;background:var(--card);border-radius:0 0 20px 20px;padding:calc(12px + env(safe-area-inset-top)) 16px 12px;text-align:center}
+.titles{flex:1;min-width:0;min-height:44px;display:flex;flex-direction:column;justify-content:center}
+.sub:empty{display:none}
+.sub{color:var(--mu);font-size:14px}
+h1{font-size:18px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.head .pg{flex:0 0 36px;text-align:right}
+.mu{color:var(--mu);font-size:13px}
+.tip{position:absolute;top:100%;left:16px;right:16px;z-index:4;background:var(--tx);color:var(--bg);border-radius:12px;padding:10px 12px;font-weight:600}
+button{font-weight:600;font-size:14px;border:0;border-radius:12px;padding:10px 8px;background:var(--raise);color:var(--tx);flex:1;text-align:center}
+button.back{flex:0 0 36px;height:36px;padding:0;background:none;color:var(--mu);display:flex;align-items:center;justify-content:center}
+button.ok{background:var(--blue)}
+.head button.back:not([aria-label="Назад"]){color:var(--tx)}
+button:disabled{opacity:.5}
+.chips{position:relative;display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;margin:0 -16px 12px;padding:0 16px}
+.chips::-webkit-scrollbar{display:none}
+.chips button{flex:0 0 auto;padding:8px 14px;font-size:13px}
+.chips button.on{background:var(--blue)}
+.chip{flex:0 0 auto;display:flex;align-items:center;gap:8px;padding:8px 8px 8px 14px;border-radius:12px;background:var(--card);color:var(--bad);font-size:13px;font-weight:600;max-width:100%}
+.warn button.x{width:28px;height:28px;padding:0;background:var(--raise);color:var(--mu);font-size:18px;line-height:1;border-radius:8px}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;grid-auto-rows:1fr}
+.card{background:var(--card);border-radius:16px;padding:12px;min-height:132px;display:flex;flex-direction:column;gap:12px;min-width:0}
+.card>div:not(.top,.bot),.top>span,.bot>span{text-box:trim-both cap alphabetic}
+.card>.dom{margin-top:4px}
+.top{display:flex;justify-content:space-between;align-items:center;line-height:1;gap:4px;white-space:nowrap}
+.code{font-size:22px;font-weight:700;color:var(--ac)}
+.qty{display:flex;align-items:center;gap:4px;font-size:15px;font-weight:600;color:var(--mu)}
+.qty span{text-box:trim-both cap alphabetic}
+.kv{font-size:19px;font-weight:700}
+.note{font-size:13px;font-weight:500;color:var(--mu)}
+.dom{font-size:15px;overflow-wrap:anywhere}
+.bot{margin-top:auto;padding-top:24px;display:flex;justify-content:space-between;align-items:center;gap:4px;font-size:12px;color:var(--mu)}
+.late{background:var(--raise);color:var(--bad);font-weight:700;white-space:nowrap;border-radius:8px;padding:6px 8px}
+.row{display:flex;gap:8px;margin-top:8px}
+.map{position:fixed;left:16px;right:16px;bottom:20px;display:flex;align-items:center;justify-content:center;gap:8px;padding:17px;border-radius:16px;background:var(--blue);color:#fff;font-weight:700;font-size:16px;text-decoration:none;box-shadow:0 4px 16px #0006;z-index:3}
+.map svg{width:20px;height:20px}
+body.has-map{padding-bottom:84px}
+nav{position:fixed;left:0;right:0;bottom:0;display:flex;gap:8px;padding:8px 16px calc(8px + env(safe-area-inset-bottom));background:var(--card);z-index:3}
+nav button{position:relative;display:flex;flex-direction:column;align-items:center;gap:3px;background:none;color:#6f7177;font-size:11px;font-weight:500;padding:2px}
+nav button.on{color:var(--tx)}
+.badge{position:absolute;top:-3px;left:calc(50% + 6px);min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:var(--blue);color:#fff;font-size:11px;font-weight:700;line-height:18px;font-variant-numeric:tabular-nums}
+body.home{padding-bottom:calc(74px + env(safe-area-inset-bottom))}
+.li{display:flex;align-items:center;gap:12px;width:100%;text-align:left;font-weight:400;font-size:16px;padding:12px;border-radius:16px;background:var(--card)}
+.num{flex:0 0 40px;height:40px;border-radius:12px;background:var(--raise);color:var(--mu);display:flex;align-items:center;justify-content:center;font-size:15px;font-weight:700}
+.name{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.info{font-size:13px;color:var(--mu)}
+.eta{display:flex;flex-direction:column;align-items:flex-end;line-height:1.15;font-variant-numeric:tabular-nums;color:var(--mu)}
+.eta small{font-size:11px}
+.sum:not(:empty){margin-top:4px;padding:12px 16px;border-radius:16px;background:var(--card);display:flex;flex-direction:column;gap:8px}
+.sum div{display:flex;justify-content:space-between;gap:12px;color:var(--mu)}
+.sum b{color:var(--tx);font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
+.sum .total{font-size:17px}
+.sum .late-row,.sum .late-row b{color:var(--bad)}
+.geo{margin-bottom:12px}
+#lock[style*="block"]~main .boot{display:none}
+.cnt{color:var(--mu);display:flex;align-items:center;gap:6px}
+.cnt::after{content:"›";font-size:22px;line-height:1;margin-left:2px}
+.urgent{color:var(--bad);display:flex}
+.pg{color:var(--mu);font-size:13px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.cut{height:22px;max-width:100%;object-fit:contain;object-position:left;vertical-align:middle;border-radius:4px;align-self:flex-start}
+.zoom{position:fixed;inset:0;z-index:5;background:#000d;display:flex;align-items:center;padding:16px}.zoom img{width:100%;border-radius:12px}
+button.pick{display:flex;align-items:center;justify-content:center;gap:8px;padding:17px 8px;border-radius:16px;font-size:16px;font-weight:700;background:var(--blue);color:#fff}
+button.pick svg{width:20px;height:20px}
+.shade{position:fixed;inset:0;z-index:6;background:#000a;display:flex;align-items:flex-end;animation:fade .2s ease}
+.sheet{width:100%;display:flex;flex-direction:column;gap:12px;padding:20px 16px calc(20px + env(safe-area-inset-bottom));background:var(--card);border-radius:20px 20px 0 0;text-align:center;animation:rise .25s ease}
+h3{font-size:18px;font-weight:700}
+.sheet p{font-size:14px}
+.sheet button{flex:0 0 auto;padding:17px;border-radius:16px;font-size:16px;font-weight:700}
+.sheet .danger{background:#d93a32;color:#fff}
+.sheet .cancel{background:var(--soft);color:var(--ac)}
+@keyframes rise{from{transform:translateY(100%)}}
+@keyframes fade{from{background:#0000}}
+button.pick{position:fixed;left:16px;right:16px;width:calc(100% - 32px)}
+.empty{position:fixed;left:16px;right:16px;top:50%;transform:translateY(-60%);display:flex;flex-direction:column;align-items:center;gap:8px;text-align:center;font-size:22px;font-weight:700}
+.walk{width:100%;color:var(--mu);margin-bottom:16px}
+.leg{animation:step .9s ease-in-out infinite;transform-box:fill-box;transform-origin:left top}
+.leg.b,.leg.c{animation-delay:-.45s}
+.trot{animation:bob .45s ease-in-out infinite}
+.tail{animation:wag .35s ease-in-out infinite alternate;transform-origin:123px 104px}
+.ground{animation:ground 1s linear infinite}
+.grass{animation:grass 3.3s linear infinite}
+.cloud{animation:drift 7s ease-in-out infinite alternate}.cloud.far{animation-duration:10s;animation-direction:alternate-reverse}
+@keyframes step{0%,100%{rotate:18deg}50%{rotate:-18deg}}
+@keyframes wag{from{rotate:-10deg}to{rotate:16deg}}
+@keyframes ground{to{stroke-dashoffset:24px}}
+@keyframes grass{to{translate:-80px 0}}
+@keyframes drift{to{translate:22px 0}}
+@media(prefers-reduced-motion:reduce){.walk *{animation:none}}
+.cal{margin-bottom:12px;padding:16px;border-radius:20px;background:var(--card)}
+.mon{display:flex;align-items:center;gap:8px;margin-bottom:12px;font-size:17px;font-weight:700}
+.mon span{flex:1;text-align:center}.mon button{flex:0 0 40px;font-size:18px;padding:5px 0}
+.days{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;text-align:center}
+.wd{font-size:11px;color:var(--mu)}
+.days button{padding:9px 0;background:none;color:var(--mu);font-weight:400;border:1px solid transparent}
+.days button.now{border-color:var(--line)}
+.days button.has{background:var(--raise);color:var(--tx);font-weight:700}
+.days button.on{background:var(--blue);color:#fff}
+.none{text-align:center}
+.load{position:fixed;left:16px;right:16px;top:50%;transform:translateY(-60%);text-align:center}
+.load svg{width:100%;overflow:visible;color:var(--mu)}
+.stars circle{animation:twinkle 1.8s ease-in-out infinite}
+.bob{animation:bob 1.6s ease-in-out infinite}
+.fire{animation:fire .35s linear infinite alternate;transform-origin:-41px 0}
+.count{font-size:28px;font-weight:300;font-variant-numeric:tabular-nums;margin-top:24px}
+.phase{color:var(--mu);font-size:13px;min-height:18px;margin-top:4px}
+.track{height:1px;background:var(--line);margin:20px 48px 0}
+.track i{display:block;height:100%;background:var(--tx)}
+@keyframes twinkle{50%{opacity:.2}}
+@keyframes bob{50%{translate:0 -2px}}
+@keyframes fire{to{transform:scaleX(.55)}}
+@media(prefers-reduced-motion:reduce){.stars circle,.bob,.fire{animation:none}}
+.sw{display:flex;gap:8px;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none;margin-bottom:8px}
+.sw::-webkit-scrollbar{display:none}
+
+.sw .li{flex:0 0 100%;scroll-snap-align:start}
+.sw .act{flex:0 0 64px;display:flex;align-items:center;justify-content:center;border-radius:16px;padding:0;color:#fff;scroll-snap-align:end}
+.sw button.done{background:var(--ok)}.sw.off button.done{background:var(--raise)}.sw a.go{background:var(--blue)}
+.sw.off .li{opacity:.45}
+</style></head><body>
+<header><div class="head"><button id="bk" class="back" style="visibility:hidden"></button><div class="titles"><h1 id="ttl">Заказы</h1><p id="sub" class="sub"></p></div><span id="pg" class="pg"></span><button id="plus" class="back" hidden></button></div><div id="tip" class="tip" hidden></div></header>
+<div id="warn" class="chips warn" hidden></div>
+<form id="lock" class="card" style="display:block"><p><b>Открой по личной ссылке</b></p><p class="mu">Наведи камеру на QR-код или вставь ссылку сюда.</p><p><input id="pw" type="text" autocomplete="off" autocapitalize="off" placeholder="https://route.arnomake.com/#…" style="width:100%;font-size:16px;padding:12px;margin:8px 0"></p><div class="row"><button class="ok">Открыть</button></div><p id="err" class="warn"></p></form>
+<main id="main"><p class="mu boot">Открываю…</p></main>
 <script>
-const line=(name,ok,t)=>{const p=document.createElement("p");p.className=ok?"ok":"bad";p.textContent=(ok?"✓ ":"✗ ")+name+(ok?": "+t.toFixed(1)+" с":": не открылось");out.append(p)};
-async function check(name,url,min){const t=performance.now();try{const r=await fetch(url,{cache:"no-store",signal:AbortSignal.timeout(15000)});const b=await r.text();line(name,r.ok&&b.length>=min,(performance.now()-t)/1000)}catch(e){line(name,false)}}
-check("GitHub, 300 КБ","weight.js",290000);
-check("Шрифт и распознавание","https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js",30000);
-check("Время в пути","https://router.project-osrm.org/route/v1/driving/37.52,55.67;37.53,55.68?overview=false",100);
-</script></html>
+const E={"s":"tMGeLr4dfLJryeXWf2/PhQ==","i":"UAcxnGtDPNKuEAuI","d":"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"};
+function start(H){
+// координаты подъездов: запоминаем до того, как список заменится загруженным
+const ENT=Object.fromEntries(H.filter(h=>h.e).map(h=>[h.name,h.e]));
+const DATA="route-data";
+let tab="orders",busy=false;
+const ALL=H.flatMap((h,i)=>h.a.map(a=>(a.h=i,a)));
+let cur=null,ent="",homeY=0;
+// L — список на экране: сегодняшние заказы или выбранный день из истории
+let L=H,past=[],day="",month="",dayOpen=null;
+const today=()=>new Date().toLocaleDateString("sv");
+const days=new Set();
+// на iPhone база иногда не отвечает на первый запрос при запуске: спрашиваем ещё раз
+let conn;
+const openDb=()=>conn??=new Promise((ok,no)=>{let got=false,tries=0;
+ const go=()=>{if(got)return;const r=indexedDB.open("route",1);r.onupgradeneeded=()=>r.result.createObjectStore("days");
+  r.onsuccess=()=>{got=true;ok(r.result)};r.onerror=()=>{got=true;conn=null;no(r.error)};if(++tries<4)setTimeout(go,700)};go()});
+async function store(mode,f){const t=(await openDb()).transaction("days",mode),r=f(t.objectStore("days"));return new Promise((ok,no)=>{t.oncomplete=()=>ok(r.result);t.onerror=t.onabort=()=>no(t.error)})}
+const getDay=d=>store("readonly",o=>o.get(d));
+// копия списка, которая читается мгновенно; не влезла, тогда только база
+const CUR="route-cur",mirror=h=>{try{localStorage.setItem(CUR,JSON.stringify(h))}catch(e){localStorage.removeItem(CUR)}};
+const saveList=async h=>{mirror(h);await store("readwrite",o=>o.put(h,"current"));localStorage.removeItem(DATA)};
+function useList(s){H.splice(0,H.length,...s);ALL.splice(0,ALL.length,...H.flatMap(h=>h.a));tab="orders"}
+async function fromDb(){let s;try{s=await getDay("current")}catch(e){}
+ if(!s)try{s=JSON.parse(localStorage.getItem(DATA));if(s)await saveList(s)}catch(e){}
+ return Array.isArray(s)?s:null}
+// показываем сразу из копии; без неё ждём базу не дольше трёх секунд, поздний ответ подставим потом
+async function loadList(){let s;try{s=JSON.parse(localStorage.getItem(CUR))}catch(e){}
+ if(Array.isArray(s)){useList(s);return"копия"}
+ let late=false;
+ const slow=fromDb().then(x=>{if(x){useList(x);mirror(x);if(late&&!busy){cur=null;render()}}return"база"});
+ return Promise.race([slow,new Promise(ok=>setTimeout(()=>{late=true;ok("не дождались")},3000))])}
+// дом узнаём по названию: «квартал» и «кв-л», регистр и пробелы не важны
+const sameHouse=n=>n.toLowerCase().replace("квартал","кв-л").replace(/\s+/g,"");
+// дописываем новые заказы к списку, повторно загруженный номер заменяется
+function merge(old,add){const codes=new Set(add.flatMap(h=>h.a.map(a=>a.c)));
+ const res=old.map(h=>({...h,a:h.a.filter(a=>!codes.has(a.c))}));
+ for(const h of add){const t=res.find(x=>sameHouse(x.name)===sameHouse(h.name));t?t.a.push(...h.a):res.push({...h,a:[...h.a]})}
+ return res.filter(h=>h.a.length)}
+async function remember(houses){const d=today();await store("readwrite",await getDay(d).then(old=>o=>o.put(merge(old||[],houses),d)));days.add(d)}
+const el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
+const btn=(x,f,c)=>{const b=el("button",c,x);b.onclick=f;return b};
+const entrance=a=>(a.where.match(/подъезд (\d+)/)||[])[1]||"";
+const TABS={orders:'<rect x="3" y="3" width="18" height="18" rx="6" fill="currentColor"/><path d="M11 9h6M11 15h6M7.5 9h.01M7.5 15h.01" stroke="var(--card)" stroke-width="2.4" stroke-linecap="round"/>',history:'<rect x="3" y="5" width="18" height="16" rx="5" fill="currentColor"/><path d="M8 3v3M16 3v3" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/><path d="M7 11h10M8.5 16h.01" stroke="var(--card)" stroke-width="2.4" stroke-linecap="round"/>'};
+const plural=(n,one,few,many)=>`${n} ${n%10===1&&n%100!==11?one:n%10>=2&&n%10<=4&&(n%100<12||n%100>14)?few:many}`;
+function card(a){const d=el("div","card"),top=el("div","top"),rest=a.where.replace(/подъезд \d+(, )?/,"");
+ const q=el("span","qty");q.append(el("span","",a.q+" шт"));top.append(el("span","code",a.c+(a.weak?" ?":"")),q);d.append(top);
+ if(!a.where)d.append(el("div","note","Нет подъезда и квартиры — смотри в приложении"));
+ else if(a.flat){const p=el("img","cut");p.src=a.flat;d.append(p)}
+ else{const kv=(rest.match(/кв ([^,]+)/)||[])[1],fl=(rest.match(/этаж ([^,]+)/)||[])[1];
+  d.append(el("div","kv",[fl&&"эт. "+fl,"кв. "+(kv||"?")].filter(Boolean).join(", ")))}
+ if(a.img){const x=el("div","dom","🔔 "),p=el("img","cut");p.src=a.img;x.append(p);d.append(x)}
+ else if(a.dom)d.append(el("div","dom","🔔 "+a.dom));
+ if(a.src)d.onclick=()=>{const v=el("div","zoom"),p=el("img");p.src=a.src;v.append(p);v.onclick=()=>v.remove();document.body.append(v)};
+ const bot=el("div","bot");bot.append(el("span","who",a.who));if(a.late)bot.append(el("span","late","до "+(a.till||"18:00")));d.append(bot);
+ return d}
+function show(i){if(cur===null)homeY=scrollY;cur=i;ent="";render();scrollTo(0,i===null?homeY:0)}
+function open2(i){history.pushState({d:dayOpen,h:i},"");show(i);if(L===H)log("open",house(L[i]))}
+function swap(i){history.replaceState({d:dayOpen,h:i},"");show(i);if(L===H)log("open",house(L[i]))}
+addEventListener("popstate",e=>{dayOpen=e.state?.d??null;show(e.state?.h??null)});
+const DKEY="route-2912-done";
+let done=new Set();try{done=new Set(JSON.parse(localStorage.getItem(DKEY))||[])}catch(e){}
+const isDone=i=>L===H&&done.has(H[i].name);
+const ICON={add:'<path d="M4 5h10M4 5v14h16v-8M4 16l5-5 6 6M18 2v8M14 6h8"/>',pin:'<path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/>',back:'<path d="M15 5l-7 7 7 7"/>',plus:'<path d="M12 5v14M5 12h14"/>',trash:'<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/>',orders:'<path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01"/>',history:'<path d="M4 6h16v14H4zM4 10h16M8 3v4M16 3v4"/>',check:'<path d="M5 13l4 4L19 7"/>',undo:'<path d="M9 7L4 12l5 5M4 12h11a5 5 0 0 1 0 10h-2" transform="translate(0 -3)"/>',route:'<path d="M3 11l18-8-8 18-2-8z"/>'};
+const icon=(e,n,label)=>{e.innerHTML=`<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">${ICON[n]}</svg>`;e.setAttribute("aria-label",label);return e};
+// маршрут к выбранному подъезду; во «Все» — между двумя первыми из списка.
+// Адрес берём из скрина и отдаём Яндексу текстом, известные координаты подъездов точнее
+const known=h=>!/не распознан|не виден/i.test(h.name);
+const canRoute=h=>!!h.ll||known(h);
+function yandex(h,e){const es=[...new Set(h.a.map(entrance).filter(Boolean))].sort((a,b)=>a-b),want=e?[e]:es.slice(0,2);
+ const pts=want.map(n=>ENT[h.name]?.[n]).filter(Boolean);
+ let to;
+ if(want.length&&pts.length===want.length) to=[0,1].map(i=>(pts.reduce((s,p)=>s+p[i],0)/pts.length).toFixed(6)).join(",");
+ else if(want.length&&known(h)) to=`Москва, ${h.name.replace("кв-л","квартал")}, подъезд ${Math.floor(want.reduce((s,n)=>s+ +n,0)/want.length)}`;
+ else to=h.ll?h.ll.join(","):"Москва, "+h.name;
+ return "https://yandex.ru/maps/?rtext=~"+encodeURIComponent(to)+"&rtt=auto"}
+function toggle(i){const n=H[i].name,y=scrollY;done.has(n)?done.delete(n):done.add(n);try{localStorage.setItem(DKEY,JSON.stringify([...done]))}catch(e){}mark(H[i],done.has(n));render();scrollTo(0,y)}
+function row(i){const h=L[i],d=isDone(i),w=el("div","sw"+(d?" off":"")),b=btn("",()=>open2(i),"li");
+ const n=el("span","cnt"),name=el("span","name"),info=el("small","info",plural(h.a.length,"заказ","заказа","заказов"));b.dataset.i=i;name.append(el("span",null,h.name),info);if(h.a.some(a=>a.late)){const u=el("span","urgent");u.innerHTML='<svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor"><path d="M12 2L23 21H1zM11 9v6h2V9zm0 8v2h2v-2z" fill-rule="evenodd"/></svg>';u.setAttribute("aria-label","есть срочный заказ");n.append(u)}
+ n.append(el("span","eta"));b.append(el("span","num",i+1),name,n);
+ w.append(b);if(L===H)w.append(icon(btn("",()=>toggle(i),"act done"),d?"undo":"check",d?"Вернуть в список":"Выполнено"));
+ if(canRoute(h)){const m=el("a","act go");m.href=yandex(h);m.onclick=()=>log("map",house(h));m.target="_blank";m.rel="noopener";w.append(icon(m,"route","Построить маршрут"))}
+ return w}
+// когда буду у дома: по порядку списка без выполненных. Нормы MODEL правятся по вечернему разбору замеров
+const MODEL={v:1,order:7,entrance:10,park:3,rush:1.5,calm:1.2},MIN=60000;
+// карта считает дорогу без пробок
+const traffic=h=>(h>=8&&h<10)||(h>=17&&h<20)?MODEL.rush:MODEL.calm;
+let here=null,geo="",asked=0,roadSig="",legs={};
+const read=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch(e){return d}};
+const write=(k,v)=>{try{localStorage.setItem(k,typeof v==="string"?v:JSON.stringify(v))}catch(e){}};
+legs=read("route-legs",{});
+const leg=(a,b)=>a.map(x=>x.toFixed(4))+">"+b.map(x=>x.toFixed(4));
+// карта не ответила: прямая с крюком на 22 км/ч
+const guess=(a,b)=>Math.hypot((a[0]-b[0])*111,(a[1]-b[1])*63)*1.35/22*3600;
+const road=(a,b)=>legs[leg(a,b)]??guess(a,b);
+const dayOf=t=>new Date(t).toLocaleDateString("sv");
+// на какой день список: заказы на завтра не должны считаться «от сейчас»
+const listDay=()=>localStorage.getItem("route-date")||"2026-12-29";
+const entrances=h=>new Set(h.a.map(entrance)).size;
+const service=h=>(h.a.length*MODEL.order+(entrances(h)-1)*MODEL.entrance)*60;
+
+// замеры: каждое действие с временем и местом, вечером по ним уточняются нормы
+const logs=()=>read("route-log",[]);
+function log(e,data){const now=Date.now(),list=logs().filter(x=>now-x.t<4*86400000);
+ list.push({t:now,e,geo:here&&here.map(x=>+x.toFixed(5)),...data});write("route-log",list);write("route-unsent",[...new Set([...read("route-unsent",[]),dayOf(now)])]);send(e==="pos"?60000:5000)}
+const house=h=>({h:h.name,ll:h.ll||null,n:h.a.length,o:h.a.map(a=>+entrance(a)||0)});
+let timer=null,due=Infinity,secret=null;
+function send(wait){if(due<=Date.now()+wait)return;clearTimeout(timer);due=Date.now()+wait;timer=setTimeout(upload,wait)}
+const b64=u=>{let s="";for(const c of new Uint8Array(u))s+=String.fromCharCode(c);return btoa(s)};
+const ofDay=d=>logs().filter(x=>dayOf(x.t)===d);
+let sending=false;
+async function upload(){clearTimeout(timer);due=Infinity;const pass=localStorage.getItem("route-pass");if(sending||!pass||!crypto.subtle)return;
+ const text=x=>new TextEncoder().encode(x);
+ let dev=localStorage.getItem("route-dev");if(!dev){dev=Math.random().toString(36).slice(2,8);write("route-dev",dev)}
+ sending=true;
+ try{if(!secret){const salt=crypto.getRandomValues(new Uint8Array(16)),base=await crypto.subtle.importKey("raw",text(pass),"PBKDF2",false,["deriveKey"]);
+   secret={salt,key:await crypto.subtle.deriveKey({name:"PBKDF2",salt,iterations:100000,hash:"SHA-256"},base,{name:"AES-GCM",length:256},false,["encrypt"]),
+    token:[...new Uint8Array(await crypto.subtle.digest("SHA-256",text("log:"+pass)))].map(x=>x.toString(16).padStart(2,"0")).join("")}}
+  for(const day of read("route-unsent",[])){const events=ofDay(day);
+   if(events.length){const iv=crypto.getRandomValues(new Uint8Array(12)),data=await crypto.subtle.encrypt({name:"AES-GCM",iv},secret.key,text(JSON.stringify(events)));
+    const body=JSON.stringify({s:b64(secret.salt),i:b64(iv),d:b64(data)});
+    // keepalive доводит отправку, даже если приложение свернули; он только для небольших тел
+    const r=await fetch(`${location.hostname==="route.arnomake.com"?"https://log.arnomake.com/":""}log/${day}-${dev}`,{method:"PUT",keepalive:body.length<60000,headers:{authorization:"Bearer "+secret.token},body});
+    if(!r.ok)throw new Error(r.status)}
+   // за время отправки могли добавиться события: тогда день остаётся в очереди
+   if(ofDay(day).length===events.length)write("route-unsent",read("route-unsent",[]).filter(d=>d!==day))}
+ }catch(e){}
+ sending=false;
+ if(read("route-unsent",[]).length)send(60000)}
+addEventListener("visibilitychange",()=>{if(document.visibilityState==="hidden")upload()});
+addEventListener("online",()=>send(1000));
+
+// мой темп: отношение настоящего времени между галками к расчётному. Перерывы и случайные галки не берём
+const pairs=()=>read("route-pairs",[]).filter(p=>p.v===MODEL.v);
+function pace(){const p=pairs();if(p.length<3)return 1;
+ const sum=k=>p.reduce((s,x)=>s+x[k],0);return (sum("a")+1800)/(sum("e")+1800)}
+function mark(h,isDone_){const now=Date.now();
+ if(!isDone_){write("route-pairs",pairs().filter(p=>p.h!==h.name||dayOf(p.t)!==dayOf(now)));log("undo",house(h));return}
+ const voided=new Set(),prev=logs().reverse().find(x=>{if(dayOf(x.t)!==dayOf(now))return false;if(x.e==="undo")voided.add(x.h);return x.e==="done"&&!voided.has(x.h)});
+ let exp=null,drive=null;
+ if(prev){drive=prev.ll&&h.ll?road(prev.ll,h.ll)*traffic(new Date(prev.t).getHours()):0;exp=drive+MODEL.park*60+service(h);
+  const actual=(now-prev.t)/1000;
+  if(actual/exp>.25&&actual/exp<3)write("route-pairs",[...pairs(),{v:MODEL.v,t:now,h:h.name,a:Math.round(actual),e:Math.round(exp)}].slice(-150))}
+ log("done",{...house(h),exp:exp&&Math.round(exp),road:prev?Math.round(drive):null})}
+const started=()=>logs().some(x=>x.e==="done"&&dayOf(x.t)===dayOf(Date.now()));
+
+const queue=()=>ring().filter(i=>!isDone(i));
+function plan(){const out=new Map(),k=pace(),now=Date.now(),day=listDay()>dayOf(now)?listDay():dayOf(now);
+ // до первой галки смены доставки начинаются не раньше окна из приложения (12:00)
+ const from=started()?now:Math.max(now,new Date(day+"T12:00").getTime());
+ let t=from,pos=from>now?null:here;const sum={road:0,orders:0,doors:0,park:0,late:[],end:0,day};
+ const add=(key,sec)=>{t+=sec*k*1000;sum[key]+=sec*k*1000};
+ for(const i of queue()){const h=L[i];
+  if(h.ll){if(pos)add("road",road(pos,h.ll)*traffic(new Date(t).getHours()));pos=h.ll}
+  add("park",MODEL.park*60);const at=t;let prev=null;
+  for(const a of [...h.a].sort((x,y)=>(entrance(x)||99)-(entrance(y)||99))){const e=entrance(a);
+   if(prev!==null&&e!==prev)add("doors",MODEL.entrance*60);prev=e;add("orders",MODEL.order*60);
+   if(a.late){const till=a.till||"18:00";sum.late.push({c:a.c,till,at:t,bad:t>new Date(day+"T"+till.padStart(5,"0")).getTime()})}}
+  out.set(i,{at})}
+ sum.end=t;return{out,sum}}
+const span=ms=>{const m=Math.round(ms/MIN);return m<60?m+" мин":Math.floor(m/60)+" ч"+(m%60?" "+m%60+" мин":"")};
+const clock=ms=>new Date(ms).toLocaleTimeString("ru",{hour:"2-digit",minute:"2-digit"});
+const when=ms=>{const d=dayOf(ms),now=Date.now();return d===dayOf(now)?"":d===dayOf(now+86400000)?"завтра":d.slice(8)+"."+d.slice(5,7)};
+const full=ms=>(when(ms)?when(ms)+" ":"")+clock(ms);
+function summary(box,sum,rows){box.replaceChildren();if(!rows)return;
+ const line=(a,b,c)=>{const r=el("div",c||"");r.append(el("span",null,a),el("b",null,b));box.append(r)};
+ line("Закончу",full(sum.end),"total");
+ line("Заказы",span(sum.orders));if(sum.doors)line("Между подъездами",span(sum.doors));line("Дорога",span(sum.road));line("Парковка",span(sum.park));
+ for(const x of sum.late)line(`${x.c} до ${x.till}`,"сдам "+full(x.at),x.bad?"late-row":"");
+ const n=pairs().length;box.append(el("p","mu",n<3?`Пока по нормам: ${MODEL.order} мин на заказ, ${MODEL.entrance} между подъездами. Замеров: ${n} из 3.`:`По моим замерам (${n}): темп ×${pace().toFixed(2)} к нормам.`))}
+function paint(){if(cur!==null||tab!=="orders"||busy)return;const {out,sum}=plan();
+ for(const b of main.querySelectorAll(".li")){const x=out.get(+b.dataset.i),time=b.querySelector(".eta");
+  time.replaceChildren();if(x){time.append(el("span",null,clock(x.at)));if(when(x.at))time.append(el("small",null,when(x.at)))}}
+ const box=main.querySelector(".sum");if(box)summary(box,sum,out.size);
+ const n=main.querySelector(".geo");if(n){n.textContent=geo;n.hidden=!geo}}
+async function roads(){const pts=[here,...queue().map(i=>L[i].ll)].filter(Boolean);if(pts.length<2)return;
+ const sig=pts.map(p=>p.map(x=>x.toFixed(3))).join(";");if(sig===roadSig)return;
+ const {osrm}=await import("./add.js");
+ const found=(await osrm("route/v1/driving/"+pts.map(p=>p[1]+","+p[0]).join(";")+"?overview=false")).routes[0].legs;
+ found.forEach((l,i)=>legs[leg(pts[i],pts[i+1])]=l.duration);roadSig=sig;write("route-legs",legs)}
+// место спрашиваем не чаще раза в минуту
+function refreshEta(){paint();if(L!==H||!H.length||document.visibilityState!=="visible")return;
+ const then=()=>roads().catch(()=>{}).then(paint);
+ if(Date.now()-asked<MIN||!navigator.geolocation){then();return}
+ asked=Date.now();
+ navigator.geolocation.getCurrentPosition(p=>{here=[p.coords.latitude,p.coords.longitude];geo="";log("pos",{acc:Math.round(p.coords.accuracy)});then()},
+  ()=>{geo="Нет доступа к геолокации: время считаю от первого дома.";then()},{maximumAge:30000,timeout:10000})}
+setInterval(refreshEta,MIN);addEventListener("visibilitychange",refreshEta);
+// добавление: скрины из галереи -> новый список на экране «Заказы»
+const nav=el("nav");document.body.append(nav);
+const addScreen=el("div"),pick=el("input"),say=el("p","mu none");pick.type="file";pick.accept="image/*";pick.multiple=true;pick.hidden=true;
+document.body.append(pick);addScreen.append(say);
+function action(label,name,f,c){const b=btn("",f,c);icon(b,name,label);b.append(el("span","",label));return b}
+icon(plus,"plus","Добавить");plus.onclick=()=>pick.click();
+// подтверждение сброса выезжает снизу
+function sheet(title,text,yes,fn){const o=el("div","shade"),p=el("div","sheet"),close=()=>o.remove();
+ p.append(el("h3",null,title),el("p","mu",text),btn(yes,()=>{close();fn()},"danger"),btn("Отмена",close,"cancel"));
+ o.append(p);o.onclick=e=>{if(e.target===o)close()};document.body.append(o)}
+const confirmReset=()=>sheet("Сбросить список?","Все заказы уберутся из списка. В «Истории» они останутся.","Сбросить",reset);
+// предупреждения: одна плашка на заказ, закрытые запоминаются до сброса списка
+const CLOSED="route-closed",closed=()=>JSON.parse(localStorage.getItem(CLOSED)||"[]");
+function warnings(){const note=localStorage.getItem(DATA+"-note"),hidden=closed();
+ return [...(note?[{text:note,drop:()=>localStorage.removeItem(DATA+"-note")}]:[]),
+  ...ALL.filter(a=>a.late&&!hidden.includes(a.c)).map(a=>({text:`⏰ ${a.c}: до ${a.till||"18:00"}`,drop:()=>localStorage.setItem(CLOSED,JSON.stringify([...closed(),a.c]))}))]}
+function showWarnings(on){const x=warn.scrollLeft;
+ warn.replaceChildren(...(on?warnings():[]).map(w=>{const c=el("div","chip");
+  c.append(el("span",null,w.text),btn("×",()=>sheet("Точно закрыть?",`Плашка «${w.text}» пропадёт. Сам заказ останется в списке.`,"Закрыть",()=>{w.drop();render()}),"x"));return c}));
+ warn.hidden=!warn.children.length;warn.scrollLeft=x}
+ttl.onclick=e=>{e.stopPropagation();tip.hidden=!tip.hidden||ttl.scrollWidth<=ttl.clientWidth};
+const addButton=c=>action("Добавить","add",()=>pick.click(),c);
+pick.onchange=async()=>{const files=[...pick.files];if(!files.length)return;let load;busy=true;tab="orders";cur=null;
+ try{say.textContent="";load=loader(files.length);addScreen.prepend(load.box);render();scrollTo(0,0);
+  const {buildRoute,order}=await import("./add.js");const r=await buildRoute(files,load.step);
+  // у дома с новыми заказами снимаем отметку «выполнено», маршрут пересчитываем по всему списку
+  const had=new Set(H.flatMap(h=>h.a.map(a=>a.c)));
+  for(const h of r.houses)if(h.a.some(a=>!had.has(a.c)))for(const n of done)if(sameHouse(n)===sameHouse(h.name))done.delete(n);
+  let list=merge(H,r.houses);
+  if(H.length)try{list=await order(list)}catch(e){}
+  const count=list.reduce((n,h)=>n+h.a.length,0);
+  const lost=(r.expected&&r.expected>count?` В приложении ${r.expected} — не хватает ${r.expected-count}, проверь, все ли скрины выбраны.`:"")+(r.noMap?` Не нашёл на карте домов: ${r.noMap}, они в конце списка.`:"");
+  try{await remember(r.houses)}catch(e){}
+  await saveList(list);localStorage.setItem("route-date",r.date||dayOf(Date.now()+(new Date().getHours()>=18?86400000:0)));localStorage.setItem(DATA+"-note",lost.trim());localStorage.setItem(DKEY,JSON.stringify([...done]));history.replaceState(null,"");location.reload()}
+ catch(e){say.textContent="Не получилось: "+e.message}
+ load?.stop();addScreen.querySelector(".load")?.remove();busy=false;pick.value="";render()};
+// доставка в космосе: ракета с посылкой летит от Земли к планете
+const SPACE=`<svg viewBox="0 0 320 180" fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<g class="stars" fill="currentColor" stroke="none">${[[20,24],[58,62],[96,18],[140,44],[188,14],[236,92],[300,20],[284,108],[24,96],[118,150],[206,160],[300,158],[164,92],[72,166]].map(([x,y],i)=>`<circle cx="${x}" cy="${y}" r="${i%3?.8:1.3}" style="animation-delay:${i*.23}s"/>`).join("")}</g>
+<circle cx="34" cy="150" r="22"/>
+<path d="M21 134q5 2 9-1q5 3 1 7q-6 1-5 5l5 3q5 2 3 6q-2 6-6 9q-3-3-2-8q-5-4-4-8q-6-3-6-8zM42 134q6 1 10 8q-4 0-6 4q6 1 5 7q-2 6-6 9q-3-3-2-8q-6-1-5-7q1-4 5-4q-3-4-1-9zM33 130q4-1 6 1q-2 3-5 2z"/>
+<circle cx="282" cy="48" r="18"/>
+<g transform="rotate(-14 282 48)"><path d="M250 43A32 6 0 0 1 267 38M297 38A32 6 0 0 1 314 43"/><path d="M250 43A32 6 0 0 0 314 43" stroke="var(--bg)" stroke-width="6"/><path d="M250 43A32 6 0 0 0 314 43"/></g>
+<path d="M54 134Q130 30 252 54" stroke-dasharray="1 7" opacity=".6"/>
+<g class="ship"><g class="bob"><g transform="translate(0-15)scale(.8)">
+<path class="fire" d="M-41-8H-54M-41 0H-60M-41 8H-50"/>
+<path fill="var(--bg)" d="M-36 12V-17Q-36-19-34-19H8Q11-19 13-16L23-3L33 1Q36 2 36 6V12H29A8 8 0 0 0 13 12H-14A8 8 0 0 0-30 12Z"/>
+<path d="M7-16H11L20-3H7ZM4-17V11M8 1h4M29 4h6M25 7h11M-24-19L-36-7"/>
+<text x="-30" y="4" fill="currentColor" stroke="none" font-size="10" font-weight="600" letter-spacing=".6">OZON</text>
+<g fill="var(--bg)"><circle cx="-22" cy="12" r="6.5"/><circle cx="21" cy="12" r="6.5"/></g><circle cx="-22" cy="12" r="2.5"/><circle cx="21" cy="12" r="2.5"/>
+</g></g></g></svg>`;
+function loader(total){const box=el("div","load"),art=el("div"),count=el("div","count"),phase=el("div","phase"),bar=el("div","track"),fill=el("i");
+ art.innerHTML=SPACE;bar.append(fill);box.append(art,count,phase,bar);
+ const ship=art.querySelector(".ship");
+ const fly=p=>{const t=.18+.64*p,u=1-t,x=u*u*54+2*u*t*130+t*t*252,y=u*u*134+2*u*t*30+t*t*54,a=Math.atan2(2*u*(30-134)+2*t*(54-30),2*u*(130-54)+2*t*(252-130))*180/Math.PI;ship.style.transform=`translate(${x}px,${y}px) rotate(${a}deg)`};
+ // машина едет каждый кадр и плавно догоняет конец текущего шага, поэтому не прыгает между скринами
+ let goal=0,aim=0,pos=0,pace=1500,since=performance.now(),last=since,frame;
+ const tick=now=>{const dt=Math.min(Math.max(now-last,0),100);last=now;
+  aim+=(goal-aim)*(1-Math.exp(-dt/pace));pos+=(aim-pos)*(1-Math.exp(-dt/400));
+  fly(pos);fill.style.width=pos*100+"%";frame=requestAnimationFrame(tick)};
+ const step=text=>{const second=text.startsWith("Перепроверяю"),m=text.match(/(\d+) из (\d+)/),i=m?+m[1]:0,done=/маршрут|карте/i.test(text)&&!m;
+  count.textContent=done?"":`${i||1} из ${total}`;phase.textContent=m?(second?"Перепроверяю скрины":"Читаю скрины"):text.replace("Перепроверяю. ","");
+  const t=done?1:((second?total:0)+(i||.3))/(total*2);
+  if(t>goal){const now=performance.now();if(m&&i>1)pace=Math.min(Math.max(now-since,600),5000);if(done)pace=500;since=now;goal=t}};
+ step("Готовлюсь к старту…");fly(0);frame=requestAnimationFrame(tick);
+ return {box,step,stop:()=>cancelAnimationFrame(frame)}}
+const ring=()=>[...L.keys()].sort((a,b)=>isDone(a)-isDone(b)||a-b);
+function turn(step){const o=ring();swap(o[(o.indexOf(cur)+step+o.length)%o.length]);main.querySelector(".grid")?.animate?.([{transform:`translateX(${step*40}px)`,opacity:.3},{transform:"none",opacity:1}],160)}
+// свайп на странице дома: влево следующий, вправо предыдущий, от левого края назад к списку
+let touch=null;
+addEventListener("touchstart",e=>{const t=e.touches[0];touch=cur===null||e.touches.length>1||e.target.closest(".chips,.zoom")?null:[t.clientX,t.clientY]},{passive:true});
+addEventListener("touchcancel",()=>touch=null);
+// горизонтальное движение забираем себе, иначе iPhone уводит «назад» к списку
+addEventListener("touchmove",e=>{if(!touch||!e.cancelable)return;const t=e.touches[0];if(Math.abs(t.clientX-touch[0])>Math.abs(t.clientY-touch[1]))e.preventDefault()},{passive:false});
+addEventListener("touchend",e=>{if(!touch||cur===null)return;const t=e.changedTouches[0],x=t.clientX-touch[0],y=t.clientY-touch[1],edge=touch[0]<28;touch=null;
+ if(Math.abs(x)<60||Math.abs(x)<Math.abs(y)*1.5)return;
+ if(x>0&&edge)history.back();else turn(x<0?1:-1)},{passive:true});
+// пустой список: делать нечего, собака гуляет (тонкие линии, как у машины в космосе)
+const DOG=`<svg class="walk" viewBox="0 0 320 180" fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<circle cx="276" cy="34" r="13"/><path d="M276 13v-6M276 61v-6M297 34h6M249 34h6M291 19l4-4M261 19l-4-4M291 49l4 4M261 49l-4 4"/>
+<path class="cloud" d="M40 44h34a9 9 0 0 0-2-18a13 13 0 0 0-24-2a10 10 0 0 0-8 20z"/>
+<path class="cloud far" d="M168 30h24a6 6 0 0 0-2-12a9 9 0 0 0-17-1a7 7 0 0 0-5 13z"/>
+<path class="ground" d="M20 150H300" stroke-dasharray="14 10"/>
+<g class="grass">${[30,110,190,270,350].map(x=>`<path d="M${x} 162l3-8l3 8l3-6l2 6"/>`).join("")}</g>
+<g class="leg b"><path d="M134 122v27h7"/></g><g class="leg d"><path d="M178 122v27h7"/></g>
+<g class="trot">
+<path class="tail" d="M123 104Q104 98 104 76"/>
+<path fill="var(--bg)" d="M120 108Q122 94 142 94H182Q197 94 197 110Q196 127 178 127H140Q120 127 120 108Z"/>
+<path fill="var(--bg)" d="M184 98Q181 68 207 66Q224 66 228 80L240 82Q247 85 243 91Q237 98 225 97Q219 108 199 106"/>
+<path fill="var(--bg)" d="M197 70Q183 72 186 93Q194 101 201 90Q205 78 201 71"/>
+<circle cx="214" cy="80" r="1.8" fill="currentColor"/><circle cx="243" cy="86" r="2.6" fill="currentColor"/><path d="M230 95q-6 3-12 0M189 103q8 6 17 3"/>
+</g>
+<g class="leg a"><path d="M144 123v26h7"/></g><g class="leg c"><path d="M188 123v26h7"/></g></svg>`;
+function empty(){const d=el("div","empty");d.innerHTML=DOG;d.append(el("p","","Нет заказов, гуляю"));return d}
+function reset(){H.splice(0);ALL.length=0;done.clear();saveList([]);localStorage.removeItem(DATA+"-note");localStorage.removeItem(CLOSED);localStorage.removeItem(DKEY);render();scrollTo(0,0)}
+// календарь истории
+function calendar(){const [y,m]=month.split("-").map(Number),c=el("div","cal"),head=el("div","mon"),g=el("div","days");
+ const move=n=>{const d=new Date(y,m-1+n,1);month=d.toLocaleDateString("sv").slice(0,7);render()};
+ const name=new Date(y,m-1).toLocaleDateString("ru",{month:"long",year:"numeric"}).replace(" г.","");
+ head.append(btn("‹",()=>move(-1)),el("span","",name[0].toUpperCase()+name.slice(1)),btn("›",()=>move(1)));
+ ["Пн","Вт","Ср","Чт","Пт","Сб","Вс"].forEach(w=>g.append(el("span","wd",w)));
+ for(let i=(new Date(y,m-1,1).getDay()+6)%7;i>0;i--)g.append(el("span"));
+ for(let n=1,last=new Date(y,m,0).getDate();n<=last;n++){const d=`${month}-${String(n).padStart(2,"0")}`;
+  g.append(btn(String(n),()=>openDay(d),[days.has(d)&&"has",d===day&&"on",d===today()&&"now"].filter(Boolean).join(" ")))}
+ c.append(head,g);return c}
+async function openDay(d){let list=[];try{list=await getDay(d)||[]}catch(e){}day=d;past=list;history.pushState({d},"");dayOpen=d;render();scrollTo(0,0)}
+function render(){
+ L=tab==="history"?past:H;
+ showWarnings(cur===null&&tab==="orders"&&!busy);
+ const onDay=tab==="history"&&dayOpen!==null;
+ nav.hidden=cur!==null||onDay;nav.replaceChildren(...[["orders","Заказы"],["history","История"]].map(([t,label])=>{const b=btn("",()=>{tab=t;render();scrollTo(0,0)},tab===t?"on":"");b.innerHTML=`<svg viewBox="0 0 24 24" width="26" height="26" fill="none">${TABS[t]}</svg>`;const total=t==="orders"?H.reduce((n,h)=>n+h.a.length,0):0;b.append(el("span","",label));if(total)b.append(el("span","badge",total));return b}));
+ const house=cur!==null?L[cur]:null,list=house?[house]:onDay?past:tab==="history"?[]:H,sum=list.reduce((n,h)=>n+h.a.length,0);
+ ttl.textContent=house?house.name:onDay?new Date(day+"T00:00").toLocaleDateString("ru",{day:"numeric",month:"long"}):tab==="history"?"История":"Заказы";
+ sub.textContent=tab==="history"&&sum?plural(sum,"заказ","заказа","заказов"):"";
+ pg.textContent=house?`${ring().indexOf(cur)+1}/${L.length}`:"";
+ const own=!house&&!onDay&&tab==="orders"&&!busy&&sum>0,back=house||onDay;
+ bk.style.visibility=back||own?"visible":"hidden";
+ icon(bk,back?"back":"trash",back?"Назад":"Сбросить список");bk.onclick=back?()=>history.back():confirmReset;
+ plus.hidden=!own;pg.hidden=own;tip.textContent=ttl.textContent;tip.hidden=true;
+ const chipX=document.querySelector("main .chips")?.scrollLeft||0;
+ main.replaceChildren();
+ document.body.classList.toggle("has-map",cur!==null&&canRoute(L[cur]));
+ document.body.classList.toggle("home",cur===null&&!onDay);
+ if(cur===null&&tab==="orders"&&busy){main.append(addScreen);return}
+ if(cur===null){
+  if(onDay){if(!past.length)main.append(el("p","mu none","В этот день заказов нет"));ring().forEach(i=>main.append(row(i)));return}
+  if(tab==="history"){month||=today().slice(0,7);main.append(calendar());return}
+  if(!L.length){const b=addButton("pick");main.append(empty(),addScreen,b);b.style.bottom=nav.offsetHeight+12+"px";return}
+  if(tab==="orders")main.append(addScreen);
+  main.append(el("p","mu geo"));
+  ring().forEach(i=>main.append(row(i)));
+  main.append(el("div","sum"));refreshEta();return}
+ const h=L[cur];
+ const es=[...new Set(h.a.map(entrance).filter(Boolean))].sort((a,b)=>a-b);
+ if(es.length>1){const c=el("div","chips");["",...es].forEach(e=>c.append(btn(e?"Подъезд "+e:"Все",()=>{ent=e;render();if(L===H&&e)log("entrance",{h:h.name,ent:+e})},ent===e?"on":"")));main.append(c);
+  if(ent){c.scrollLeft=chipX;const on=c.querySelector(".on");c.scrollTo({left:on.offsetLeft-(c.clientWidth-on.offsetWidth)/2,behavior:"smooth"})}}
+ const g=el("div","grid");h.a.filter(a=>!ent||entrance(a)===ent).sort((a,b)=>(entrance(a)||99)-(entrance(b)||99)).forEach(a=>g.append(card(a)));main.append(g);
+ if(canRoute(h)){const m=el("a","map");icon(m,"pin","На карту");m.append("На карту");m.href=yandex(h,ent);m.onclick=()=>log("map",{...house(h),ent});m.target="_blank";m.rel="noopener";main.append(m)}
+}
+addEventListener("click",()=>{const t=document.querySelector(".tip");if(t)t.hidden=true});
+// не даём экрану гаснуть, пока страница открыта
+let lockScreen=null,asking=false;
+async function keepAwake(){if(!navigator.wakeLock||asking||document.visibilityState!=="visible"||(lockScreen&&!lockScreen.released))return;
+ asking=true;try{lockScreen=await navigator.wakeLock.request("screen")}catch(e){}asking=false}
+addEventListener("visibilitychange",keepAwake);addEventListener("click",keepAwake);keepAwake();
+history.replaceState(null,"");
+// ошибка при запуске не должна оставлять пустой экран
+const oops=m=>{if(!main.querySelector(".li,.grid,.empty"))main.append(el("p","mu","Не открылось: "+m));log("error",{m:String(m).slice(0,200)})};
+addEventListener("error",e=>oops(e.message));addEventListener("unhandledrejection",e=>oops(e.reason?.message||e.reason));
+(async()=>{const t0=performance.now(),from=await loadList();render();
+ const boot={open:Math.round(t0),list:Math.round(performance.now()-t0),from,sw:!!navigator.serviceWorker?.controller};
+ // исправленный список сразу строим заново по маршруту
+ if(H.some(h=>(!h.ll&&known(h))||/\/|квартира|офис/i.test(h.name)))import("./add.js").then(async m=>{const fixed=await m.repair(H);if(!fixed||busy)return;
+  let list=fixed;try{list=await m.order(fixed)}catch(e){}
+  list.forEach((h,i)=>h.a.forEach(a=>a.h=i));useList(list);cur=null;render();await saveList(list)}).catch(()=>{});
+ log("start",{list:H.map(house),day:listDay(),boot});
+ // первый запуск с историей: текущий список кладём в сегодняшний день
+ try{(await store("readonly",o=>o.getAllKeys())).filter(k=>/^\d/.test(k)).forEach(k=>days.add(k));if(!days.size&&H.length)await remember(H.map(h=>({...h,a:h.a.map(a=>({...a}))})));if(tab==="history")render()}catch(e){}})();
+}
+const un=s=>Uint8Array.from(atob(s),x=>x.charCodeAt(0));
+async function open_(p){
+ let memo;try{memo=JSON.parse(localStorage.getItem("route-k"))}catch(e){}
+ let key;
+ if(memo&&memo.s===E.s&&memo.p===p)key=await crypto.subtle.importKey("raw",un(memo.k),"AES-GCM",false,["decrypt"]);
+ else{const base=await crypto.subtle.importKey("raw",new TextEncoder().encode(p),"PBKDF2",false,["deriveKey"]);
+  key=await crypto.subtle.deriveKey({name:"PBKDF2",salt:un(E.s),iterations:600000,hash:"SHA-256"},base,{name:"AES-GCM",length:256},true,["decrypt"]);
+  try{localStorage.setItem("route-k",JSON.stringify({s:E.s,p,k:btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.exportKey("raw",key))))}))}catch(e){}}
+ const H=JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:"AES-GCM",iv:un(E.i)},key,un(E.d))));
+ try{localStorage.setItem("route-pass",p)}catch(e){}
+ lock.remove();start(H)}
+lock.onsubmit=e=>{e.preventDefault();err.textContent="Открываю…";open_(pw.value.trim().split("#").pop()).catch(()=>err.textContent="Ссылка не подошла")};
+const tryKey=async()=>{let saved;try{saved=localStorage.getItem("route-pass")}catch(e){}
+ // пока открываем по сохранённой ссылке, форму входа не показываем
+ if(location.hash.length>1||saved)lock.style.display="none";
+ for(const p of [location.hash.slice(1),saved]){if(p)try{await open_(p);return}catch(e){}}
+ if(document.getElementById("lock"))lock.style.display="block"};
+tryKey();addEventListener("hashchange",()=>{if(document.getElementById("lock"))tryKey()});
+if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js");
+</script></body></html>
