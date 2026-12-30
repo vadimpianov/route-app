@@ -1,0 +1,11 @@
+<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
+<title>Проверка связи</title>
+<style>body{background:#101012;color:#fff;font:18px/1.5 system-ui;padding:24px}p{margin:12px 0}.ok{color:#4ccb7f}.bad{color:#ff6b6b}</style>
+<h2>Проверка связи</h2><p>Выключи VPN и Wi-Fi и открой ещё раз. Подожди 20 секунд и пришли скриншот.</p><div id="out"></div>
+<script>
+const line=(name,ok,t)=>{const p=document.createElement("p");p.className=ok?"ok":"bad";p.textContent=(ok?"✓ ":"✗ ")+name+(ok?": "+t.toFixed(1)+" с":": не открылось");out.append(p)};
+async function check(name,url,min){const t=performance.now();try{const r=await fetch(url,{cache:"no-store",signal:AbortSignal.timeout(15000)});const b=await r.text();line(name,r.ok&&b.length>=min,(performance.now()-t)/1000)}catch(e){line(name,false)}}
+check("GitHub, 300 КБ","weight.js",290000);
+check("Шрифт и распознавание","https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js",30000);
+check("Время в пути","https://router.project-osrm.org/route/v1/driving/37.52,55.67;37.53,55.68?overview=false",100);
+</script></html>
