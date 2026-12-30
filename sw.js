@@ -1,4 +1,4 @@
-const V="r-7c7cb8955508",LIB="lib",CDN=["cdn.jsdelivr.net","tessdata.projectnaptha.com"];
+const V="r-cb3304f8124b",LIB="lib",CDN=["cdn.jsdelivr.net","tessdata.projectnaptha.com"];
 self.addEventListener("install",e=>{self.skipWaiting();e.waitUntil(caches.open(V).then(c=>c.addAll(["./","add.js","geo.json"].map(u=>new Request(u,{cache:"reload"})))))});
 self.addEventListener("activate",e=>e.waitUntil((async()=>{
  // распознавание и шрифт из прошлой копии переносим, чтобы не качать заново
