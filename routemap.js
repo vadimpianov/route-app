@@ -106,9 +106,12 @@ async function createMap() {
   blank = !style;
   // родной тёмный стиль OSM почти не виден и пёстрый: перекрашиваем всё, кроме подписей
   for (const l of style?.layers || []) if (l.type !== "symbol") l.paint = calm(l.paint || {});
-  // фон темнее домов и дорог (курьер 01.01)
-  const back = style?.layers.find(l => l.type === "background");
-  if (back) back.paint["background-color"] = BLANK.layers[0].paint["background-color"];
+  // фон темнее домов и дорог (курьер 01.01); кварталы залиты своими слоями land-*, красим и их
+  const dark = BLANK.layers[0].paint["background-color"];
+  for (const l of style?.layers || []) {
+    if (l.type === "background") l.paint["background-color"] = dark;
+    else if (l.type === "fill" && /^(land|site)-/.test(l.id)) l.paint["fill-color"] = dark;
+  }
   // номера домов курьеру нужны
   const house = style?.layers.find(l => l.id === "label-address-housenumber");
   if (house) { house.minzoom = 16; house.layout["text-size"] = 12; house.paint["text-color"] = "rgba(220,216,210,.85)"; }
