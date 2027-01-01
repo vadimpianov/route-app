@@ -76,18 +76,33 @@ const load = () => ready ??= (async () => {
   } catch (e) { ready = null; css.remove(); throw new Error("нет интернета для карты"); }
 })();
 
+const BG = 40, GAIN = 2.6;
+const lift = c => Math.round(Math.max(0, Math.min(255, BG + 4 + (c - BG) * GAIN)));
+const brighter = v => typeof v === "string" ? v.replace(/rgb(a?)\((\d+),\s*(\d+),\s*(\d+)/g, (_, a, r, g, b) => `rgb${a}(${lift(+r)},${lift(+g)},${lift(+b)}`)
+  : Array.isArray(v) ? v.map(brighter) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, brighter(x)])) : v;
+
+// подложка не пришла: говорим об этом, иначе пустой фон не отличить от тёмной карты
+function watchTiles(m) {
+  let seen = false, why = "";
+  const note = tag("nomap");
+  m.on("data", e => { if (e.tile && e.sourceId === "versatiles-shortbread" && e.tile.state === "loaded") { seen = true; note.remove(); } });
+  m.on("error", e => { why = String(e.error?.message || "").slice(0, 60); });
+  setTimeout(() => { if (seen) return; note.textContent = "Карта не загрузилась" + (why ? ": " + why : ""); box.append(note); }, 12000);
+}
+
 // без связи и копии стиля остаётся пустой фон с номерами и линией
 async function createMap() {
   const style = await fetch(STYLE).then(r => r.ok ? r.json() : Promise.reject()).catch(() => null);
   blank = !style;
-  // дома и их номера в тёмном стиле еле видны, а курьеру они нужны
-  const walls = style?.layers.find(l => l.id === "building");
-  if (walls) walls.paint["fill-color"] = "#3d3a36";
+  // тёмный стиль OSM на телефоне почти не виден (курьер 01.01: «карты нет»): растягиваем яркость вокруг цвета фона
+  for (const l of style?.layers || []) if (l.type !== "symbol") l.paint = brighter(l.paint || {});
+  // номера домов курьеру нужны
   const house = style?.layers.find(l => l.id === "label-address-housenumber");
   if (house) { house.minzoom = 16; house.layout["text-size"] = 12; house.paint["text-color"] = "rgba(220,216,210,.85)"; }
   box.textContent = "";
   map = new gl.Map({ container: box, style: style || BLANK, center: lngLat(DEPOT), zoom: 13, maxZoom: 19, dragRotate: false, pitchWithRotate: false, touchPitch: false, attributionControl: { compact: false } });
   map.touchZoomRotate.disableRotation();
+  watchTiles(map);
   map.keyboard.disableRotation();
   loaded = new Promise(ok => map.once("load", () => { addLines(); ok(); }));
   const zoomed = () => box.classList.toggle("close", map.getZoom() >= CLOSE);
