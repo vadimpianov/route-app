@@ -157,6 +157,7 @@ export function parseAddress(addr) {
     .replace(/,\s*(?=(?:корпус|корп|к|строение|стр)\.?\s*[\dlI|])/gi, " ")
     .replace(/(\d\s*(?:корпус|корп|к)\.?\s*)[lI|]/gi, "$11")
     // семёрка часто читается как «/»; «корпус, 2» это «корпус 2»
+    .replace(/((?:этаж|подъезд)\s*)([ЗЭбО]{1,2})(?![а-яё])/gi, (m, w, d) => w + [...d].map(c => DIGIT[c] || c).join(""))
     .replace(/(этаж\s*\d)\/(?=7)/gi, "$1").replace(/(^|[\s,])\/(?=\d)/g, "$17").replace(/(корпус|корп\.?|строение),\s*(?=\d)/gi, "$1 ");
   const at = s.search(/[,.]?\s*(подъезд|домофон|этаж|кв\.|квартира|офис)/i);
   const head = (at < 0 ? s : s.slice(0, at)).split(",").map(x => x.trim().split(/\s+/).map(fixHouse).join(" "))
@@ -181,7 +182,7 @@ export function parseAddress(addr) {
 export const houseKey = h => h.toLowerCase().replace(/ё/g, "е").replace(/a/g, "а").replace(/k/g, "к")
   .replace(/корпус|корп|кор/g, "к").replace(/строение|стр/g, "с").replace(/[\s.]/g, "").replace(/к[li|]/g, "к1")
   .replace(/(?<=к)з|(?<=\d)з/g, "3").replace(/(?<=\d)о/g, "0");
-const fullStreet = s => /улица|проспект|переулок|проезд|шоссе|бульвар|набережная|площадь|квартал|аллея|тупик/i.test(s) ? s : "улица " + s;
+export const fullStreet = s => /улица|проспект|переулок|проезд|шоссе|бульвар|набережная|площадь|квартал|аллея|тупик/i.test(s) ? s : "улица " + s;
 
 // дома района лежат рядом с приложением: сторонняя карта нужна только для чужих улиц
 let geo;
@@ -385,7 +386,7 @@ function tally(values) {
 const byFlat = (dom, kv) => !!kv && !!dom && new RegExp("^\\D{0,2}" + kv.replace(/\W/g, "\\$&") + "(?!\\d)").test(dom);
 
 export function decide(reads) {
-  const kvs = tally(reads.map(r => r.kv)), floors = tally(reads.map(r => r.fl));
+  const kvs = tally(reads.map(r => r.kv)), floors = tally(reads.map(r => r.fl)), ps = tally(reads.map(r => r.p));
   const backed = kvs.filter(k => reads.some(r => byFlat(r.dom, k.v)));
   const kv = backed.length === 1 ? backed[0].v : kvs[0]?.v || "";
   // буква в конце номера иногда читается как лишний ноль
@@ -397,7 +398,7 @@ export function decide(reads) {
   // повторы цифр («9989» и «999989») распознавание путает: если есть вариант короче, не угадываем
   const squeeze = v => canon(v).replace(/(\d)\1+/g, "$1");
   if (sure && doms.some(d => canon(d.v) !== canon(dom) && d.v.length < dom.length && squeeze(d.v) === squeeze(dom))) sure = false;
-  return { kv, fl: floors[0]?.v || "", dom, sure, doubt: (backed.length !== 1 && kvs.length > 1) || floors.length > 1 };
+  return { kv, fl: floors[0]?.v || "", p: ps[0]?.v || "", dom, sure, doubt: (backed.length !== 1 && kvs.length > 1) || floors.length > 1 };
 }
 
 // адресные строки одной карточки (или заданные рамки) крупно, чёрным по белому; thr даёт чёрно-белый вариант
@@ -472,7 +473,8 @@ export async function verify(cards, second) {
     for (const card of cards) {
       const reads = [card, second.find(c => c.c === card.c && c !== card)].filter(Boolean).map(c => parseAddress(c.addr));
       const [a, b] = reads;
-      const agreed = b && a.fl === b.fl && a.kv === b.kv && a.dom === b.dom && (!a.dom || byFlat(a.dom, a.kv));
+      const lost = a.kv && (!a.fl || !a.p);
+      const agreed = b && !lost && a.p === b.p && a.fl === b.fl && a.kv === b.kv && a.dom === b.dom && (!a.dom || byFlat(a.dom, a.kv));
       if (!agreed && card.page?.img) try {
         if (!worker) {
           worker = await window.Tesseract.createWorker(["rus"]);
@@ -486,8 +488,8 @@ export async function verify(cards, second) {
           reads.push(parseAddress(oneLine(data.text)));
         }
       } catch (e) { console.warn("перечитать не вышло", e); }
-      const { kv, fl, dom, sure, doubt } = decide(reads);
-      Object.assign(card, { fix: { kv, fl, dom }, sure, doubt });
+      const { kv, fl, p, dom, sure, doubt } = decide(reads);
+      Object.assign(card, { fix: { kv, fl, dom, ...(p && { p }) }, sure, doubt });
     }
   } finally { await worker?.terminate(); }
 }

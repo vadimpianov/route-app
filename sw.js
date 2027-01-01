@@ -1,5 +1,5 @@
-const V="r-6c2fe315baad",LIB="lib",CDN=["cdn.jsdelivr.net","tessdata.projectnaptha.com"];
-self.addEventListener("install",e=>{self.skipWaiting();e.waitUntil(caches.open(V).then(c=>c.addAll(["./","add.js","routemap.js","geo.json"].map(u=>new Request(u,{cache:"reload"})))))});
+const V="r-5d8926941056",LIB="lib",CDN=["cdn.jsdelivr.net","tessdata.projectnaptha.com"];
+self.addEventListener("install",e=>{self.skipWaiting();e.waitUntil(caches.open(V).then(c=>c.addAll(["./","add.js","routemap.js","geo.json","entrances.json"].map(u=>new Request(u,{cache:"reload"})))))});
 self.addEventListener("activate",e=>e.waitUntil((async()=>{
  // распознавание и шрифт из прошлой копии переносим, чтобы не качать заново
  if(await caches.has("r")){const old=await caches.open("r"),lib=await caches.open(LIB);
