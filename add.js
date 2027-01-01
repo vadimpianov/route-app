@@ -67,7 +67,7 @@ function cut(page, boxes, height, quality) {
 // слова после начального до конечного, по отрезку на каждой строке карточки
 function range(lines, start, stop, inclusive) {
   const words = lines.flatMap((l, li) => l.words.map(w => ({ ...w, li, line: l })))
-    .filter(w => !/Доставка|клиенту|шт\s*$/i.test(w.line.text));
+    .filter(w => !/Доставка|клиенту|озврат|Сборка|шт\s*$/i.test(w.line.text));
   const from = words.findIndex(w => start.test(w.text));
   if (from < 0) return null;
   const rest = words.slice(from + (inclusive ? 0 : 1));
@@ -95,6 +95,11 @@ function fixName(raw) {
   return s.replace(/\s([a-z])\.?$/i, (m, l) => " " + (RU[l.toUpperCase()] || l.toUpperCase()) + ".");
 }
 
+// возврат и доставка одному человеку могут идти под одним номером: это разные карточки
+const sameCard = (a, b) => a.c === b.c && !!a.ret === !!b.ret;
+// возврат, у которого подпись не попала на скрин, повторяет возврат с подписью
+const halves = cards => cards.filter(c => c.ret || c.q || !cards.some(r => r.ret && r.c === c.c && r.who === c.who));
+
 export function parseCards(pages) {
   const by = new Map();
   let expected = 0;
@@ -112,10 +117,10 @@ export function parseCards(pages) {
         if (!/^Москва/i.test(cur.addr)) { cur = null; return; }
         cur.c = "?" + [...cur.addr].reduce((n, ch) => (n * 31 + ch.charCodeAt(0)) % 1000, 7);
       }
-      const old = by.get(cur.c);
+      const key = cur.c + (cur.ret ? " возврат" : ""), old = by.get(key);
       const score = r => (r.q ? 1000 : 0) + r.addr.length;
       cur.page = page;
-      if (!old || score(cur) > score(old)) by.set(cur.c, cur);
+      if (!old || score(cur) > score(old)) by.set(key, cur);
       cur = null;
     };
     for (const ln of page.lines) {
@@ -138,6 +143,8 @@ export function parseCards(pages) {
       }
       if (!cur) continue;
       cur.lines.push(ln);
+      // у возврата вместо «Доставка клиенту» своя подпись: на ней карточка и кончается
+      if (/озврат|Сборка не/i.test(line)) { cur.ret = true; close(); continue; }
       if (/Доставка|клиенту|[\dЗЭ]\s*шт/i.test(line)) {
         const q = line.match(/([\dЗОOЭбПlI|]{1,3})\s*шт/);
         if (q) cur.q = toQty(q[1]);
@@ -148,7 +155,7 @@ export function parseCards(pages) {
     }
     close();
   }
-  return { cards: [...by.values()], expected };
+  return { cards: halves([...by.values()]), expected };
 }
 
 // номер дома: «ЗбкЗ» это 36к3, «ПкЗ» это 11к3, «ДОА» это 40А
@@ -383,7 +390,7 @@ export function group(cards) {
         if (flat) pics.flat = cut(card.page, flat, 48, 0.85);
       }
     }
-    groups.get(key).a.push({ c: card.c, weak: card.weak || undefined, who: card.who, where, dom: a.dom, q: card.q, late, till: card.till, ...pics, p: +a.p || 99, fl: +a.fl || 0 });
+    groups.get(key).a.push({ c: card.c, weak: card.weak || undefined, who: card.who, where, dom: a.dom, q: card.q, ret: card.ret, late, till: card.till, ...pics, p: +a.p || 99, fl: +a.fl || 0 });
   }
   return [...groups.values()];
 }
@@ -487,7 +494,7 @@ export async function verify(cards, second) {
   let worker;
   try {
     for (const card of cards) {
-      const reads = [card, second.find(c => c.c === card.c && c !== card)].filter(Boolean).map(c => parseAddress(c.addr));
+      const reads = [card, second.find(c => sameCard(c, card) && c !== card)].filter(Boolean).map(c => parseAddress(c.addr));
       const [a, b] = reads;
       const lost = a.kv && (!a.fl || !a.p);
       const agreed = b && !lost && a.p === b.p && a.fl === b.fl && a.kv === b.kv && a.dom === b.dom && (!a.dom || byFlat(a.dom, a.kv));
@@ -515,14 +522,14 @@ const twin = (a, b) => a.who === b.who && a.addr.slice(-25) === b.addr.slice(-25
 export function unite(first, second) {
   const cards = first.filter(c => !c.weak || !first.some(o => o !== c && !o.weak && twin(o, c)));
   for (const card of second) {
-    const known = cards.find(c => c.c === card.c);
+    const known = cards.find(c => sameCard(c, card));
     if (known) { if (!card.weak) known.weak = false; continue; }
-    const same = cards.find(c => twin(c, card));
+    const same = cards.find(c => twin(c, card) && !!c.ret === !!card.ret);
     if (!same && card.c[0] === "?" && cards.some(c => c.addr.slice(-25) === card.addr.slice(-25))) continue;
     if (!same) cards.push(card);
     else if ((same.weak || same.c[0] === "?") && !card.weak && card.c[0] !== "?") { same.c = card.c; same.weak = false; }
   }
-  return cards;
+  return halves(cards);
 }
 
 // карточка без номера, повторяющая прочитанную (тот же дом, квартира и количество), это она же
