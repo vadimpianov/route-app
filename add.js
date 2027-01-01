@@ -239,9 +239,12 @@ async function locate(groups) {
   for (const [g, list] of hit) g.ll = list ? [...list].sort((a, b) => far(a) - far(b))[0] : null;
 }
 
+// склад на Кавказском бульваре: отсюда выезд и сюда возврат (по геозамеру 29.12). Та же точка в route.html
+export const DEPOT = [55.62531, 37.6349];
+
 // порядок объезда: старт фиксирован, конец свободный; перестановки и развороты участков
 export function shortest(T, start, extra) {
-  const n = T.length, cost = p => p.reduce((s, x, i) => (i ? s + T[p[i - 1]][x] : 0), extra ? extra(p) : 0);
+  const n = T.length, cost = p => p.reduce((s, x, i) => (i ? s + T[p[i - 1]][x] : s), extra ? extra(p) : 0);
   let best = null, bestCost = Infinity, seed = 1;
   const rnd = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
   for (let t = 0; t < 40; t++) {
@@ -298,7 +301,8 @@ export async function repair(houses) {
 // Правила порядка объезда (заданы курьером):
 // 1. заказы с ограничением по времени главные: начинаем с самого срочного, в остальные успеваем к сроку;
 // 2. по дороге к сроку берём всё, что успеваем, а не объезжаем срочные отдельно с возвратом;
-// 3. стороны ул. Островитянова это разные группы: сначала заканчиваем одну, потом переезжаем.
+// 3. стороны ул. Островитянова это разные группы: сначала заканчиваем одну, потом переезжаем;
+// 4. выезжаем со склада и на склад возвращаемся: обе дороги входят в расчёт.
 // Черта улицы (долгота, широта) из OpenStreetMap
 const BARRIERS = [[[37.4797,55.64976],[37.48225,55.64894],[37.4848,55.64717],[37.48735,55.64651],[37.4899,55.64558],[37.49244,55.64457],[37.49499,55.64366],[37.49754,55.64234],[37.50009,55.64172],[37.50264,55.64041],[37.50519,55.63959],[37.50774,55.63869],[37.51029,55.63736],[37.51284,55.63654],[37.51539,55.63564],[37.51794,55.63497],[37.52049,55.63426],[37.52304,55.63376],[37.52559,55.63332],[37.52814,55.63255],[37.53068,55.632],[37.53323,55.63167],[37.53578,55.63185],[37.53833,55.63219],[37.54088,55.63267]]];
 const CROSS = 1200, METER = 0.2; // штраф за переезд на другую сторону (сек) и вес расстояния (сек за метр)
@@ -317,36 +321,42 @@ const due = h => Math.min(...h.a.filter(a => a.late).map(a => { const [x, y] = (
 const orders = h => h.a.length;
 
 // date: день доставки; до 12:00 и на будущий день считаем выезд в 12:00
-export async function order(houses, date) {
+export async function order(houses, date, begin = DEPOT) {
   const known = houses.filter(h => h.ll), rest = houses.filter(h => !h.ll);
-  if (known.length < 3) return [...known, ...rest];
+  if (known.length < 2) return [...known, ...rest];
+  // точка 0 это начало пути (склад, а посреди смены последний выполненный дом), потом дома, последняя это склад
+  const pts = [begin, ...known.map(h => h.ll), DEPOT], back = pts.length - 1;
   let T;
-  try { T = (await osrm("table/v1/driving/" + known.map(h => h.ll[1] + "," + h.ll[0]).join(";") + "?annotations=duration")).durations; }
+  try { T = (await osrm("table/v1/driving/" + pts.map(p => p[1] + "," + p[0]).join(";") + "?annotations=duration")).durations; }
   // карта не ответила: считаем по прямой, 22 км/ч с крюком
-  catch (e) { T = known.map(a => known.map(b => meters(a.ll, b.ll) * 1.35 / 22 * 3.6)); }
-  const sides = known.map(h => BARRIERS.map(line => side(h.ll, line)));
-  const C = T.map((row, i) => row.map((t, j) => t + METER * meters(known[i].ll, known[j].ll) + CROSS * sides[i].filter((s, k) => s * sides[j][k] < 0).length));
-  // старт: самый ранний срок (из равных где больше заказов), без сроков первый в списке приложения
-  let start = 0;
+  catch (e) { T = pts.map(a => pts.map(b => meters(a, b) * 1.35 / 22 * 3.6)); }
+  const sides = pts.map(p => BARRIERS.map(line => side(p, line)));
+  const full = T.map((row, i) => row.map((t, j) => t + METER * meters(pts[i], pts[j]) + CROSS * sides[i].filter((s, k) => s * sides[j][k] < 0).length));
+  const C = full.slice(0, back).map(row => row.slice(0, back));
+  // первый дом: самый ранний срок (из равных где больше заказов); без сроков выбирает расчёт
+  let urgent = 0;
   known.forEach((h, i) => {
-    const d = due(h) - due(known[start]);
-    if (d < 0 || (d === 0 && d !== Infinity && orders(h) > orders(known[start]))) start = i;
+    if (due(h) === Infinity) return;
+    const d = urgent ? due(h) - due(known[urgent - 1]) : -1;
+    if (d < 0 || (d === 0 && orders(h) > orders(known[urgent - 1]))) urgent = i + 1;
   });
   const now = new Date(), today = date === now.toLocaleDateString("sv");
   const from = Math.max(12 * 3600, today ? now.getHours() * 3600 + now.getMinutes() * 60 : 0);
-  const limits = known.map(due), stay = known.map(h => (NORM.park + NORM.order * orders(h) + NORM.entrance * (new Set(h.a.map(a => (a.where.match(/подъезд (\d+)/) || [])[1])).size - 1)) * 60);
-  // опоздание к сроку в сто раз дороже лишней дороги
-  const late = !limits.some(Number.isFinite) ? null : p => {
+  const limits = [Infinity, ...known.map(due)], stay = [0, ...known.map(h => (NORM.park + NORM.order * orders(h) + NORM.entrance * (new Set(h.a.map(a => (a.where.match(/подъезд (\d+)/) || [])[1])).size - 1)) * 60)];
+  const traffic = t => (t >= 17 * 3600 && t < 20 * 3600 ? 1.5 : 1.2);
+  // опоздание к сроку в сто раз дороже лишней дороги; к первому дому выезжаем так, чтобы быть там в начале смены
+  const late = p => {
     let t = from, over = 0;
-    for (let i = 0; i < p.length; i++) {
+    for (let i = 1; i < p.length; i++) {
       const x = p[i];
-      if (i) t += T[p[i - 1]][x] * (t >= 17 * 3600 && t < 20 * 3600 ? 1.5 : 1.2);
+      if (i > 1) t += T[p[i - 1]][x] * traffic(t);
       if (t + (NORM.park + NORM.order) * 60 > limits[x]) over += t + (NORM.park + NORM.order) * 60 - limits[x];
       t += stay[x];
     }
     return over * 100;
   };
-  return [...shortest(C, start, late).map(i => known[i]), ...rest];
+  const extra = p => full[p.at(-1)][back] + late(p) + (urgent && p[1] !== urgent ? 1e7 : 0);
+  return [...shortest(C, 0, extra).slice(1).map(i => known[i - 1]), ...rest];
 }
 
 const nameOf = (street, house) => street.replace(/^улица\s+/i, "").replace("проспект", "пр-т") + ", " + houseKey(house).replace(/(\d[а-я]?)к/, "$1 к");

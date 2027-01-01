@@ -1,5 +1,5 @@
 // Карта маршрута на вкладке «Заказы»: номера как в списке, линия по дорогам в порядке объезда
-import { osrm, parseAddress, fullStreet, houseKey } from "./add.js";
+import { osrm, parseAddress, fullStreet, houseKey, DEPOT } from "./add.js";
 const LEAFLET = "https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/";
 let box, map, layer, ready, seen = "", drawn = 0;
 const roads = new Map();
@@ -68,11 +68,14 @@ export async function showMap(root, points, here) {
   }
   if (here) L.circleMarker(here, { radius: 7, color: "#fff", weight: 2, fillColor: "#1f9d55", fillOpacity: 1 }).addTo(layer);
   const turn = ++drawn;
-  if (way.length < 2) return drawDoors(way, turn);
-  const key = way.map(p => p.ll[1] + "," + p.ll[0]).join(";");
+  if (!way.length) return;
+  L.marker(DEPOT, { interactive: false, icon: L.divIcon({ className: "", iconSize: [60, 22], html: '<div style="text-align:center"><span class="door">склад</span></div>' }) }).addTo(layer);
+  // пока ничего не выполнено, линия начинается на складе; заканчивается на нём всегда
+  const path = [...(way.length === points.length ? [DEPOT] : []), ...way.map(p => p.ll), DEPOT];
+  const key = path.map(p => p[1] + "," + p[0]).join(";");
   const line = (pts, dashArray) => L.polyline(pts, { color: "#2458f6", weight: 4, opacity: .9, dashArray }).addTo(layer);
   // пока дороги не пришли (или не пришли вовсе), соединяем напрямую пунктиром
-  const straight = roads.has(key) ? null : line(way.map(p => p.ll), "4 8");
+  const straight = roads.has(key) ? null : line(path, "4 8");
   try {
     if (!roads.has(key)) roads.set(key, (await osrm("route/v1/driving/" + key + "?overview=full&geometries=geojson")).routes[0].geometry.coordinates.map(([x, y]) => [y, x]));
     if (turn !== drawn) return;
