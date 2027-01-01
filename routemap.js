@@ -2,10 +2,28 @@
 import { osrm, parseAddress, fullStreet, houseKey, DEPOT } from "./add.js";
 import { loadRoads } from "./roads.js";
 const LEAFLET = "https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/";
-let box, map, layer, ready, seen = "", drawn = 0;
+let box, map, layer, arrows, way_ = [], ready, seen = "", drawn = 0;
 const roads = new Map();
 let doors, doorLayer;
 const CLOSE = 16; // с этого масштаба видны подъезды
+
+// мелкие редкие стрелки по ходу линии: раз в STEP пикселей экрана, поэтому при смене масштаба расставляются заново
+const STEP = 90;
+function drawArrows() {
+  const L = window.L;
+  arrows.clearLayers();
+  if (way_.length < 2) return;
+  const px = way_.map(p => map.project(p));
+  for (let i = 1, left = STEP / 2; i < px.length; i++) {
+    const a = px[i - 1], d = px[i].subtract(a), len = Math.hypot(d.x, d.y);
+    for (; left < len; left += STEP) {
+      const turn = Math.atan2(d.y, d.x) * 180 / Math.PI;
+      const html = `<svg viewBox="0 0 12 12" width="12" height="12" style="display:block;transform:rotate(${turn}deg)"><path d="M3 1.5L9 6l-6 4.5" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+      L.marker(map.unproject(a.add(d.multiplyBy(left / len))), { interactive: false, zIndexOffset: -5000, icon: L.divIcon({ className: "", iconSize: [12, 12], html }) }).addTo(arrows);
+    }
+    left -= len;
+  }
+}
 
 // координаты нужных подъездов дома; номера без координат возвращаются отдельно
 async function entrancesOf(p) {
@@ -49,15 +67,19 @@ export async function showMap(root, points, here) {
     L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "© OpenStreetMap" }).addTo(map);
     layer = L.layerGroup().addTo(map);
     doorLayer = L.layerGroup();
+    arrows = L.layerGroup().addTo(map);
     map.on("zoomend", () => {
       const close = map.getZoom() >= CLOSE;
       box.classList.toggle("close", close);
       close ? doorLayer.addTo(map) : doorLayer.remove();
+      drawArrows();
     });
   }
   map.invalidateSize();
   layer.clearLayers();
   doorLayer.clearLayers();
+  way_ = [];
+  arrows.clearLayers();
   const way = points.filter(p => !p.done), first = way[0];
   const sig = points.map(p => p.ll.join()).join(";");
   if (sig !== seen && points.length) { map.fitBounds((way.length ? way : points).map(p => p.ll), { padding: [28, 28], maxZoom: 17 }); seen = sig; }
@@ -74,7 +96,7 @@ export async function showMap(root, points, here) {
   // пока ничего не выполнено, линия начинается на складе; заканчивается на нём всегда
   const path = [...(way.length === points.length ? [DEPOT] : []), ...way.map(p => p.ll), DEPOT];
   const key = path.map(p => p[1] + "," + p[0]).join(";");
-  const line = (pts, dashArray) => L.polyline(pts, { color: "#2458f6", weight: 4, opacity: .9, dashArray }).addTo(layer);
+  const line = (pts, dashArray) => L.polyline(pts, { color: "#2458f6", weight: 7, opacity: .9, dashArray }).addTo(layer);
   // пока дороги не пришли (или не пришли вовсе), соединяем напрямую пунктиром
   const straight = roads.has(key) ? null : line(path, "4 8");
   try {
@@ -85,7 +107,8 @@ export async function showMap(root, points, here) {
     }
     if (turn !== drawn) return;
     straight?.remove();
-    line(roads.get(key));
+    line(way_ = roads.get(key));
+    drawArrows();
   } catch (e) {}
   if (turn === drawn) await drawDoors(way, turn);
 }
