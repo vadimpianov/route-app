@@ -306,7 +306,7 @@ export async function repair(houses) {
 }
 
 // Правила порядка объезда (заданы курьером):
-// 1. заказы с ограничением по времени главные: начинаем с самого срочного, в остальные успеваем к сроку;
+// 1. в заказы с ограничением по времени успеваем к сроку; начинать с них не обязательно;
 // 2. по дороге к сроку берём всё, что успеваем, а не объезжаем срочные отдельно с возвратом;
 // 3. стороны ул. Островитянова это разные группы: сначала заканчиваем одну, потом переезжаем;
 // 4. выезжаем со склада и на склад возвращаемся: обе дороги входят в расчёт.
@@ -340,13 +340,6 @@ export async function order(houses, date, begin = DEPOT) {
   const sides = pts.map(p => BARRIERS.map(line => side(p, line)));
   const full = T.map((row, i) => row.map((t, j) => t + METER * meters(pts[i], pts[j]) + CROSS * sides[i].filter((s, k) => s * sides[j][k] < 0).length));
   const C = full.slice(0, back).map(row => row.slice(0, back));
-  // первый дом: самый ранний срок (из равных где больше заказов); без сроков выбирает расчёт
-  let urgent = 0;
-  known.forEach((h, i) => {
-    if (due(h) === Infinity) return;
-    const d = urgent ? due(h) - due(known[urgent - 1]) : -1;
-    if (d < 0 || (d === 0 && orders(h) > orders(known[urgent - 1]))) urgent = i + 1;
-  });
   const now = new Date(), today = date === now.toLocaleDateString("sv");
   const from = Math.max(12 * 3600, today ? now.getHours() * 3600 + now.getMinutes() * 60 : 0);
   const limits = [Infinity, ...known.map(due)], stay = [0, ...known.map(h => (NORM.park + NORM.order * orders(h) + NORM.entrance * (new Set(h.a.map(a => (a.where.match(/подъезд (\d+)/) || [])[1])).size - 1)) * 60)];
@@ -362,7 +355,7 @@ export async function order(houses, date, begin = DEPOT) {
     }
     return over * 100;
   };
-  const extra = p => full[p.at(-1)][back] + late(p) + (urgent && p[1] !== urgent ? 1e7 : 0);
+  const extra = p => full[p.at(-1)][back] + late(p);
   return [...shortest(C, 0, extra).slice(1).map(i => known[i - 1]), ...rest];
 }
 
