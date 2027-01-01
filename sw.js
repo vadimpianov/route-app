@@ -1,4 +1,4 @@
-const V="r-7dda48cd0c75",LIB="lib",CDN=["cdn.jsdelivr.net","tessdata.projectnaptha.com"],OSM="vector.openstreetmap.org",TILES="tiles";
+const V="r-393d92d166a9",LIB="lib",CDN=["cdn.jsdelivr.net","tessdata.projectnaptha.com"],OSM="vector.openstreetmap.org",TILES="tiles";
 // библиотека карты большая и с версией в имени: лежит в LIB и не качается заново с каждой выкладкой
 const MAP=["maplibre-gl-6.23.1.css","maplibre-gl-6.23.1.mjs","maplibre-gl-worker-6.23.1.mjs"];
 self.addEventListener("install",e=>{self.skipWaiting();e.waitUntil(caches.open(V).then(c=>c.addAll(["./","add.js","routemap.js","roads.js","roads.json","geo.json","entrances.json"].map(u=>new Request(u,{cache:"reload"})))).then(()=>caches.open(LIB)).then(async c=>{for(const u of MAP)if(!await c.match(u))await c.add(u)}))});

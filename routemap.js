@@ -17,14 +17,33 @@ function arrow() {
   x.beginPath(); x.moveTo(6, 3); x.lineTo(18, 12); x.lineTo(6, 21); x.stroke();
   return x.getImageData(0, 0, 24, 24);
 }
-const setLine = (id, pts) => map.getSource(id).setData({ type: "FeatureCollection", features: pts.length > 1 ? [{ type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: pts.map(lngLat) } }] : [] });
+// дорога туда и обратно — две линии: каждая сдвинута вправо по своему ходу
+const SHIFT = [13, 3, 17, 5]; // [масштаб, сдвиг в пикселях, ...]
+const shift = f => ["interpolate", ["linear"], ["zoom"], SHIFT[0], f(SHIFT[1]), SHIFT[2], f(SHIFT[3])];
+// на развороте линию режем: сдвиг в вершине на 180° рисует шипы
+function turns(pts) {
+  const k = Math.cos(DEPOT[0] * Math.PI / 180), parts = [[]];
+  let dir;
+  for (const p of pts) {
+    const part = parts.at(-1), last = part.at(-1);
+    if (!last) { part.push(p); continue; }
+    const x = (p[1] - last[1]) * k, y = p[0] - last[0], len = Math.hypot(x, y);
+    if (!len) continue;
+    const next = [x / len, y / len];
+    if (dir && dir[0] * next[0] + dir[1] * next[1] < -.85) parts.push([last, p]); else part.push(p);
+    dir = next;
+  }
+  return parts.filter(part => part.length > 1);
+}
+const setLine = (id, pts) => map.getSource(id).setData({ type: "FeatureCollection", features: (id === "route" ? turns(pts) : pts.length > 1 ? [pts] : []).map(part => ({ type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: part.map(lngLat) } })) });
 function addLines() {
   map.addImage("route-arrow", arrow(), { pixelRatio: 2 });
   const paint = { "line-color": "#2458f6", "line-width": 7, "line-opacity": .9 };
   for (const id of ["straight", "route"]) map.addSource(id, { type: "geojson", data: { type: "FeatureCollection", features: [] } });
   map.addLayer({ id: "straight", type: "line", source: "straight", paint: { ...paint, "line-dasharray": [.6, 1.1] } });
-  map.addLayer({ id: "route", type: "line", source: "route", layout: { "line-cap": "round", "line-join": "round" }, paint });
-  map.addLayer({ id: "route-arrows", type: "symbol", source: "route", layout: { "symbol-placement": "line", "symbol-spacing": 90, "icon-image": "route-arrow", "icon-allow-overlap": true, "icon-ignore-placement": true } });
+  map.addLayer({ id: "route", type: "line", source: "route", layout: { "line-cap": "round", "line-join": "round" }, paint: { ...paint, "line-width": shift(n => n + 1), "line-offset": shift(n => n) } });
+  // сдвиг значка задаётся до масштабирования, поэтому делим на icon-size
+  map.addLayer({ id: "route-arrows", type: "symbol", source: "route", layout: { "symbol-placement": "line", "symbol-spacing": 80, "icon-image": "route-arrow", "icon-size": .7, "icon-offset": shift(n => ["literal", [0, n / .7]]), "icon-allow-overlap": true, "icon-ignore-placement": true } });
 }
 
 // метка поверх карты: z решает, кто выше
