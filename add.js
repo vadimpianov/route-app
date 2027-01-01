@@ -123,10 +123,11 @@ export function parseCards(pages) {
       const code = h && (h[2].match(/\d/g) || []).length >= 2 ? h[2].slice(-4).replace(/[вВ]/g, "8").replace(/б/g, "6").replace(/З/g, "3").replace(/[ОO]/g, "0") : "";
       // код не прочитался совсем: карточку всё равно не теряем
       const blind = !code && line.match(new RegExp("^(.*?)" + time));
+      const box = blind && blind[1].match(/(\d{4})_/);
       if (code || blind) {
         close();
         const t = code ? h.slice(4) : blind.slice(2);
-        cur = { weak: !!code && !/^\d{4}$/.test(h[2]), c: code || "?", who: fixName(code ? h[3] : blind[1]), till: `${t[2]}:${t[3]}`, addr: "", q: 0, lines: [ln] };
+        cur = { weak: !!code && !/^\d{4}$/.test(h[2]), c: code || box?.[1] || "?", who: fixName(code ? h[3] : blind[1]), till: `${t[2]}:${t[3]}`, addr: "", q: 0, lines: [ln] };
         continue;
       }
       if (!cur) continue;
@@ -145,8 +146,8 @@ export function parseCards(pages) {
 }
 
 // номер дома: «ЗбкЗ» это 36к3, «ПкЗ» это 11к3, «ДОА» это 40А
-const fixHouse = w => !/^([\dЗбОПДА]{2,}(к[\dЗП]+а?)?|[\dЗбПДА]*к[\dЗП]+а?)$/.test(w) ? w
-  : w.replace(/З/g, "3").replace(/б/g, "6").replace(/П/g, "11").replace(/Д/g, "4").replace(/(?<=\d)О/g, "0").replace(/(?<=\d)А(?=\d|к)/g, "4");
+const fixHouse = raw => { const w = raw.replace(/^А(?=\d)/, "4"); return !/^([\dЗбОПДА]{2,}(к[\dЗП]+а?)?|[\dЗбПДА]*к[\dЗП]+а?)$/.test(w) ? w
+  : w.replace(/З/g, "3").replace(/б/g, "6").replace(/П/g, "11").replace(/Д/g, "4").replace(/(?<=\d)О/g, "0").replace(/(?<=\d)А(?=\d|к)/g, "4"); };
 
 export function parseAddress(addr) {
   const cut = /(\.{2,}|…)\s*$/.test(addr);
@@ -156,7 +157,7 @@ export function parseAddress(addr) {
     .replace(/,\s*(?=(?:корпус|корп|к|строение|стр)\.?\s*[\dlI|])/gi, " ")
     .replace(/(\d\s*(?:корпус|корп|к)\.?\s*)[lI|]/gi, "$11")
     // семёрка часто читается как «/»; «корпус, 2» это «корпус 2»
-    .replace(/(^|[\s,])\/(?=\d)/g, "$17").replace(/(корпус|корп\.?|строение),\s*(?=\d)/gi, "$1 ");
+    .replace(/(этаж\s*\d)\/(?=7)/gi, "$1").replace(/(^|[\s,])\/(?=\d)/g, "$17").replace(/(корпус|корп\.?|строение),\s*(?=\d)/gi, "$1 ");
   const at = s.search(/[,.]?\s*(подъезд|домофон|этаж|кв\.|квартира|офис)/i);
   const head = (at < 0 ? s : s.slice(0, at)).split(",").map(x => x.trim().split(/\s+/).map(fixHouse).join(" "))
     .filter(x => x && !/округ|район|административн/i.test(x));
@@ -171,9 +172,9 @@ export function parseAddress(addr) {
   let kv = one(/(?:квартира(?:\s*\/\s*офис)?|офис|кв\.?)[\s,:]*(\d+)/i);
   if (cut && /кв\.?\s*\d+$/i.test(tail)) kv = ""; // номер мог обрезаться
   return {
-    street: street.trim(), house: house.trim(),
+    street: street.trim().replace(/^ул\.\s*/i, "улица "), house: house.trim(),
     p: one(/подъезд\s*(\d+)/i), fl: one(/этаж\s*(\d+)/i), kv,
-    dom: one(/домофон\s*(.*?)(?=[,.]?\s*(?:этаж|кв\.)|$)/i).replace(/[,.]$/, "").trim().replace(/.+/, fixDom).replace(/онсерж/i, "онсьерж"),
+    dom: one(/домофон\s*(.*?)(?=[,.]?\s*(?:этаж|кв\.)|$)/i).replace(/[,.]$/, "").replace(/[,.]\s*эт?а?$/i, "").trim().replace(/.+/, fixDom).replace(/онсерж/i, "онсьерж"),
   };
 }
 
@@ -223,7 +224,7 @@ async function locate(groups) {
   }
   const hit = groups.map(g => {
     const at = h => found.get(fullStreet(g.street) + "|" + h), h = houseKey(g.house);
-    return [g, at(h) || (/^\d{3}$/.test(h) ? at(h.slice(0, -1) + "к" + h.at(-1)) : undefined) || at(h.replace(/ба$/, "а")) || (/^\d{3}/.test(h) ? at(h.slice(1)) || at(h.replace(/(\d)\1/, "$1")) : undefined)];
+    return [g, at(h) || (/^\d{3}$/.test(h) ? at(h.slice(0, -1) + "к" + h.at(-1)) : undefined) || at(h.replace(/ба$/, "а")) || at(h.replace(/с\d+$/, "")) || (/^\d{3}/.test(h) ? at(h.slice(1)) || at(h.replace(/(\d)\1/, "$1")) : undefined)];
   });
   for (const [, list] of hit) if (list && list.length === 1) seen.push(list[0]);
   const mid = [0, 1].map(i => seen.map(p => p[i]).sort()[seen.length >> 1] ?? [55.75, 37.6][i]);
@@ -310,7 +311,7 @@ const nameOf = (street, house) => street.replace(/^улица\s+/i, "").replace(
 export function group(cards) {
   const groups = new Map();
   for (const card of cards) {
-    const a = { ...parseAddress(card.addr), ...card.fix };
+    const a = { ...parseAddress(card.addr), ...card.fix, ...card.place };
     const key = a.house ? fullStreet(a.street).toLowerCase() + "|" + houseKey(a.house) : "?";
     if (!groups.has(key)) {
       const name = a.house ? nameOf(a.street, a.house) : "Адрес не распознан";
@@ -363,9 +364,9 @@ export function decide(reads) {
   return { kv, fl: floors[0]?.v || "", dom, sure, doubt: (backed.length !== 1 && kvs.length > 1) || floors.length > 1 };
 }
 
-// адресные строки одной карточки крупно, чёрным по белому; thr даёт чёрно-белый вариант
-function zoom(card, scale, thr) {
-  const { img, k } = card.page, ls = card.lines.slice(1).filter(l => !/Доставка|клиенту|шт\s*$/i.test(l.text));
+// адресные строки одной карточки (или заданные рамки) крупно, чёрным по белому; thr даёт чёрно-белый вариант
+function zoom(card, scale, thr, only) {
+  const { img, k } = card.page, ls = only || card.lines.slice(1).filter(l => !/Доставка|клиенту|шт\s*$/i.test(l.text));
   if (!ls.length) return null;
   const x0 = Math.max(0, Math.min(...ls.map(l => l.box.x0)) / k - 8), y0 = Math.max(0, Math.min(...ls.map(l => l.box.y0)) / k - 6);
   const x1 = Math.min(img.width, Math.max(...ls.map(l => l.box.x1)) / k + 8), y1 = Math.min(img.height, Math.max(...ls.map(l => l.box.y1)) / k + 6);
@@ -390,6 +391,44 @@ function zoom(card, scale, thr) {
   return c;
 }
 
+const oneLine = t => t.replace(/-\n/g, "-").replace(/\n+/g, " ").trim();
+
+// есть ли такой дом на карте; null: улицы нет в нашей копии, проверить нечем
+function onMap(geo, a) {
+  const list = geo[fullStreet(a.street)];
+  return list ? !!list[houseKey(a.house)] : null;
+}
+
+// сомнительное перечитываем крупным планом: номер заказа с лишним знаком и дом, которого нет на карте
+export async function recheck(cards) {
+  const geo = await localGeo();
+  const bad = card => { const a = parseAddress(card.addr); return !a.house || onMap(geo, a) === false; };
+  const todo = cards.filter(c => c.page?.img && (c.weak || bad(c)));
+  if (!todo.length) return;
+  const worker = await window.Tesseract.createWorker(["rus"]);
+  const read = async (card, mode, scale, boxes) => {
+    const crop = zoom(card, scale, 0, boxes);
+    if (!crop) return "";
+    await worker.setParameters({ tessedit_pageseg_mode: mode });
+    const { data } = await worker.recognize(crop);
+    crop.width = crop.height = 0;
+    return oneLine(data.text);
+  };
+  try {
+    for (const card of todo) try {
+      if (card.weak) {
+        const word = card.lines[0].words.find(w => /\d{4}/.test(w.text));
+        const code = word && (await read(card, "7", 3, [{ box: word.box }])).match(/(?<!\d)\d{4}(?!\d)/)?.[0];
+        if (code && !cards.some(c => c !== card && c.c === code)) { card.c = code; card.weak = false; }
+      }
+      if (bad(card)) for (const scale of [3, 2, 4]) {
+        const a = parseAddress(await read(card, "6", scale));
+        if (a.house && onMap(geo, a)) { card.place = { street: a.street, house: a.house }; break; }
+      }
+    } catch (e) { console.warn("перепроверить не вышло", e); }
+  } finally { await worker.terminate(); }
+}
+
 // спорные карточки перечитываем крупным планом ещё двумя способами и решаем по большинству
 export async function verify(cards, second) {
   let worker;
@@ -408,7 +447,7 @@ export async function verify(cards, second) {
           if (!crop) continue;
           const { data } = await worker.recognize(crop);
           crop.width = crop.height = 0;
-          reads.push(parseAddress(data.text.replace(/-\n/g, "-").replace(/\n+/g, " ").trim()));
+          reads.push(parseAddress(oneLine(data.text)));
         }
       } catch (e) { console.warn("перечитать не вышло", e); }
       const { kv, fl, dom, sure, doubt } = decide(reads);
@@ -425,6 +464,7 @@ export function unite(first, second) {
     const known = cards.find(c => c.c === card.c);
     if (known) { if (!card.weak) known.weak = false; continue; }
     const same = cards.find(c => twin(c, card));
+    if (!same && card.c[0] === "?" && cards.some(c => c.addr.slice(-25) === card.addr.slice(-25))) continue;
     if (!same) cards.push(card);
     else if ((same.weak || same.c[0] === "?") && !card.weak && card.c[0] !== "?") { same.c = card.c; same.weak = false; }
   }
@@ -452,6 +492,8 @@ export async function buildRoute(files, progress) {
   const more = parseCards(await readShots(files, t => progress("Перепроверяю. " + t), 2400));
   const all = unite(cards, more.cards);
   await verify(all, more.cards);
+  progress("Перепроверяю адреса по карте…");
+  await recheck(all);
   first.expected ||= more.expected;
   if (!all.length) throw new Error("на скринах не нашлось заказов");
   const groups = group(all);
