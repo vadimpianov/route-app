@@ -1,97 +1,125 @@
 // Карта маршрута на вкладке «Заказы»: номера как в списке, линия по дорогам в порядке объезда
 import { osrm, DEPOT } from "./add.js";
 import { loadRoads } from "./roads.js";
-const LEAFLET = "https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/";
-let box, map, layer, arrows, way_ = [], ready, seen = "", drawn = 0;
+// MapLibre лежит рядом с приложением (vendor/), тайлы векторные, с самого openstreetmap.org (идут через Fastly, не Cloudflare)
+const LIB = "./maplibre-gl-6.23.1", STYLE = "https://vector.openstreetmap.org/styles/shortbread/eclipse.json";
+const BLANK = { version: 8, sources: {}, layers: [{ id: "background", type: "background", paint: { "background-color": "#282725" } }] };
+let box, map, gl, loaded, blank, ready, seen = "", drawn = 0, marks = [];
 const roads = new Map();
-let doorLayer;
-const CLOSE = 16; // с этого масштаба видны подъезды
+const CLOSE = 15; // с этого масштаба видны подъезды (масштаб MapLibre на единицу меньше, чем у растровых карт)
+const lngLat = p => [p[1], p[0]]; // в приложении [широта, долгота], в MapLibre наоборот
 
-// мелкие редкие стрелки по ходу линии: раз в STEP пикселей экрана, поэтому при смене масштаба расставляются заново
-const STEP = 90;
-function drawArrows() {
-  const L = window.L;
-  arrows.clearLayers();
-  if (way_.length < 2) return;
-  const px = way_.map(p => map.project(p));
-  for (let i = 1, left = STEP / 2; i < px.length; i++) {
-    const a = px[i - 1], d = px[i].subtract(a), len = Math.hypot(d.x, d.y);
-    for (; left < len; left += STEP) {
-      const turn = Math.atan2(d.y, d.x) * 180 / Math.PI;
-      const html = `<svg viewBox="0 0 12 12" width="12" height="12" style="display:block;transform:rotate(${turn}deg)"><path d="M3 1.5L9 6l-6 4.5" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
-      L.marker(map.unproject(a.add(d.multiplyBy(left / len))), { interactive: false, zIndexOffset: -5000, icon: L.divIcon({ className: "", iconSize: [12, 12], html }) }).addTo(arrows);
-    }
-    left -= len;
-  }
+// стрелка по ходу линии, смотрит вправо: MapLibre сам поворачивает её вдоль дороги
+function arrow() {
+  const c = document.createElement("canvas"); c.width = c.height = 24;
+  const x = c.getContext("2d");
+  x.strokeStyle = "#fff"; x.lineWidth = 4.4; x.lineCap = x.lineJoin = "round";
+  x.beginPath(); x.moveTo(6, 3); x.lineTo(18, 12); x.lineTo(6, 21); x.stroke();
+  return x.getImageData(0, 0, 24, 24);
 }
+const setLine = (id, pts) => map.getSource(id).setData({ type: "FeatureCollection", features: pts.length > 1 ? [{ type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: pts.map(lngLat) } }] : [] });
+function addLines() {
+  map.addImage("route-arrow", arrow(), { pixelRatio: 2 });
+  const paint = { "line-color": "#2458f6", "line-width": 7, "line-opacity": .9 };
+  for (const id of ["straight", "route"]) map.addSource(id, { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+  map.addLayer({ id: "straight", type: "line", source: "straight", paint: { ...paint, "line-dasharray": [.6, 1.1] } });
+  map.addLayer({ id: "route", type: "line", source: "route", layout: { "line-cap": "round", "line-join": "round" }, paint });
+  map.addLayer({ id: "route-arrows", type: "symbol", source: "route", layout: { "symbol-placement": "line", "symbol-spacing": 90, "icon-image": "route-arrow", "icon-allow-overlap": true, "icon-ignore-placement": true } });
+}
+
+// метка поверх карты: z решает, кто выше
+function mark(ll, el, z, offset) {
+  el.style.zIndex = z;
+  marks.push(new gl.Marker({ element: el, offset }).setLngLat(lngLat(ll)).addTo(map));
+}
+const tag = (cls, text) => { const e = document.createElement("div"); e.className = cls; e.textContent = text ?? ""; return e; };
 
 // координаты нужных подъездов дома; номера без координат возвращаются отдельно
 const entrancesOf = p => ({ found: p.ent.filter(n => p.e?.[n]).map(n => ({ n, ll: p.e[n] })), lost: p.ent.filter(n => !p.e?.[n]) });
 // один мелкий значок «п1» на месте подъезда
 function drawDoors(way) {
-  const L = window.L, all = way.map(entrancesOf);
-  const mark = (ll, text, anchor) => L.marker(ll, { interactive: false, zIndexOffset: 20000, icon: L.divIcon({ className: "", iconSize: [44, 15], iconAnchor: anchor, html: `<div style="text-align:center"><span class="door">${text}</span></div>` }) }).addTo(doorLayer);
-  way.forEach((p, i) => {
-    const { found, lost } = all[i];
-    for (const e of found) mark(e.ll, "п" + e.n, [22, 7]);
+  for (const p of way) {
+    const { found, lost } = entrancesOf(p);
+    for (const e of found) mark(e.ll, tag("door ent", "п" + e.n), 20000);
     // координат подъезда на карте нет: номер подписываем под домом
-    if (lost.length) mark(p.ll, "п" + lost.join(", "), [22, -14]);
-  });
+    if (lost.length) mark(p.ll, tag("door ent", "п" + lost.join(", ")), 20000, [0, 21]);
+  }
 }
 
-const load = () => ready ??= new Promise((ok, no) => {
-  const css = document.createElement("link"), s = document.createElement("script");
-  css.rel = "stylesheet"; css.href = LEAFLET + "leaflet.css";
-  s.src = LEAFLET + "leaflet.js"; s.onload = ok; s.onerror = () => { ready = null; s.remove(); css.remove(); no(new Error("нет интернета для карты")); };
-  document.head.append(css, s);
-});
+const load = () => ready ??= (async () => {
+  const css = document.createElement("link");
+  css.rel = "stylesheet"; css.href = LIB + ".css";
+  const styled = new Promise((ok, no) => { css.onload = ok; css.onerror = no; });
+  document.head.append(css);
+  try {
+    [gl] = await Promise.all([import(LIB + ".mjs"), styled]);
+    gl.setWorkerUrl(new URL("./maplibre-gl-worker-6.23.1.mjs", import.meta.url).href);
+  } catch (e) { ready = null; css.remove(); throw new Error("нет интернета для карты"); }
+})();
+
+// без связи и копии стиля остаётся пустой фон с номерами и линией
+async function createMap() {
+  const style = await fetch(STYLE).then(r => r.ok ? r.json() : Promise.reject()).catch(() => null);
+  blank = !style;
+  // дома и их номера в тёмном стиле еле видны, а курьеру они нужны
+  const walls = style?.layers.find(l => l.id === "building");
+  if (walls) walls.paint["fill-color"] = "#3d3a36";
+  const house = style?.layers.find(l => l.id === "label-address-housenumber");
+  if (house) { house.minzoom = 16; house.layout["text-size"] = 12; house.paint["text-color"] = "rgba(220,216,210,.85)"; }
+  box.textContent = "";
+  map = new gl.Map({ container: box, style: style || BLANK, center: lngLat(DEPOT), zoom: 13, maxZoom: 19, dragRotate: false, pitchWithRotate: false, touchPitch: false, attributionControl: { compact: false } });
+  map.touchZoomRotate.disableRotation();
+  map.keyboard.disableRotation();
+  loaded = new Promise(ok => map.once("load", () => { addLines(); ok(); }));
+  const zoomed = () => box.classList.toggle("close", map.getZoom() >= CLOSE);
+  map.on("zoom", zoomed);
+  zoomed();
+}
 
 // points: {n, ll, done, name, open}, в порядке списка; here: моё место
 export async function showMap(root, points, here) {
   if (!box) { box = document.createElement("div"); box.className = "routemap"; }
   root.append(box);
-  try { await load(); } catch (e) { box.textContent = "Карта не открылась: " + e.message; return; }
-  if (!box.isConnected) return;
-  const L = window.L;
-  if (!map) {
-    box.textContent = "";
-    map = L.map(box, { zoomControl: false });
-    map.attributionControl.setPrefix(false);
-    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "© OpenStreetMap" }).addTo(map);
-    layer = L.layerGroup().addTo(map);
-    doorLayer = L.layerGroup();
-    arrows = L.layerGroup().addTo(map);
-    map.on("zoomend", () => {
-      const close = map.getZoom() >= CLOSE;
-      box.classList.toggle("close", close);
-      close ? doorLayer.addTo(map) : doorLayer.remove();
-      drawArrows();
-    });
-  }
-  map.invalidateSize();
-  layer.clearLayers();
-  doorLayer.clearLayers();
-  way_ = [];
-  arrows.clearLayers();
+  const turn = ++drawn;
+  try {
+    await load();
+    // в прошлый раз стиль не скачался: пробуем заново
+    if (map && blank) { map.remove(); map = null; marks = []; }
+    if (turn !== drawn || !box.isConnected) return;
+    if (!map) await createMap();
+  } catch (e) { box.textContent = "Карта не открылась: " + e.message; return; }
+  if (turn !== drawn || !box.isConnected) return;
+  map.resize();
+  for (const m of marks) m.remove();
+  marks = [];
   const way = points.filter(p => !p.done), first = way[0];
   const sig = points.map(p => p.ll.join()).join(";");
-  if (sig !== seen && points.length) { map.fitBounds((way.length ? way : points).map(p => p.ll), { padding: [28, 28], maxZoom: 17 }); seen = sig; }
-  for (const p of points) {
-    const size = p === first ? 40 : 26;
-    const icon = L.divIcon({ className: "", iconSize: [size, size], html: `<div class="dot${p === first ? " first" : p.done ? " passed" : ""}">${p.n}</div>` });
-    // первая точка поверх всех, дальше чем раньше по маршруту, тем выше
-    L.marker(p.ll, { icon, title: p.name, zIndexOffset: p === first ? 10000 : p.done ? -1000 : 1000 - p.n }).on("click", p.open).addTo(layer);
+  if (sig !== seen && points.length) {
+    const b = new gl.LngLatBounds();
+    for (const p of way.length ? way : points) b.extend(lngLat(p.ll));
+    map.fitBounds(b, { padding: 28, maxZoom: 16, duration: 0 });
+    seen = sig;
   }
-  if (here) L.circleMarker(here, { radius: 7, color: "#fff", weight: 2, fillColor: "#1f9d55", fillOpacity: 1 }).addTo(layer);
-  const turn = ++drawn;
-  if (!way.length) return;
-  L.marker(DEPOT, { interactive: false, icon: L.divIcon({ className: "", iconSize: [60, 22], html: '<div style="text-align:center"><span class="door">склад</span></div>' }) }).addTo(layer);
+  for (const p of points) {
+    const el = tag(""), size = p === first ? 40 : 26;
+    el.style.width = el.style.height = size + "px";
+    el.title = p.name;
+    el.append(tag("dot" + (p === first ? " first" : p.done ? " passed" : ""), p.n));
+    el.addEventListener("click", p.open);
+    // первая точка поверх всех, дальше чем раньше по маршруту, тем выше
+    mark(p.ll, el, p === first ? 10000 : p.done ? 1 : 1000 - p.n);
+  }
+  if (here) mark(here, tag("me"), 2);
+  if (way.length) mark(DEPOT, tag("door", "склад"), 3);
+  if (!way.length) { await loaded; if (turn === drawn) { setLine("route", []); setLine("straight", []); } return; }
   // пока ничего не выполнено, линия начинается на складе; заканчивается на нём всегда
   const path = [...(way.length === points.length ? [DEPOT] : []), ...way.flatMap(p => p.s || [p.ll]), DEPOT];
   const key = path.map(p => p[1] + "," + p[0]).join(";");
-  const line = (pts, dashArray) => L.polyline(pts, { color: "#2458f6", weight: 7, opacity: .9, dashArray }).addTo(layer);
+  await loaded;
+  if (turn !== drawn) return;
   // пока дороги не пришли (или не пришли вовсе), соединяем напрямую пунктиром
-  const straight = roads.has(key) ? null : line(path, "4 8");
+  setLine("route", roads.get(key) || []);
+  setLine("straight", roads.has(key) ? [] : path);
   try {
     if (!roads.has(key)) {
       // своя дорога дворами; вне района или без файла — как раньше, по OSRM
@@ -99,9 +127,8 @@ export async function showMap(root, points, here) {
       roads.set(key, own ? own.flatMap(l => l.line) : (await osrm("route/v1/driving/" + key + "?overview=full&geometries=geojson")).routes[0].geometry.coordinates.map(([x, y]) => [y, x]));
     }
     if (turn !== drawn) return;
-    straight?.remove();
-    line(way_ = roads.get(key));
-    drawArrows();
+    setLine("straight", []);
+    setLine("route", roads.get(key));
   } catch (e) {}
   if (turn === drawn) drawDoors(way);
 }
