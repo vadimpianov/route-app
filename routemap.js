@@ -4,7 +4,7 @@ import { loadRoads } from "./roads.js";
 // MapLibre лежит рядом с приложением (vendor/), тайлы векторные, с самого openstreetmap.org (идут через Fastly, не Cloudflare)
 // стиль, шрифты и значки тоже наши (vendor/map1-*): сторонним сайтам OSM их не отдаёт, открыты только тайлы
 const LIB = "./maplibre-gl-6.23.1", STYLE = "./map1-style.json", OWN = new URL("./", import.meta.url).href;
-const BLANK = { version: 8, sources: {}, layers: [{ id: "background", type: "background", paint: { "background-color": "#282725" } }] };
+const BLANK = { version: 8, sources: {}, layers: [{ id: "background", type: "background", paint: { "background-color": "#282828" } }] };
 let box, map, gl, loaded, blank, ready, seen = "", drawn = 0, marks = [];
 const roads = new Map();
 const CLOSE = 15; // с этого масштаба видны подъезды (масштаб MapLibre на единицу меньше, чем у растровых карт)
@@ -84,10 +84,11 @@ const load = () => ready ??= (async () => {
   } catch (e) { ready = null; css.remove(); throw new Error("нет интернета для карты"); }
 })();
 
-const BG = 40, GAIN = 2.6;
-const lift = c => Math.round(Math.max(0, Math.min(255, BG + 4 + (c - BG) * GAIN)));
-const brighter = v => typeof v === "string" ? v.replace(/rgb(a?)\((\d+),\s*(\d+),\s*(\d+)/g, (_, a, r, g, b) => `rgb${a}(${lift(+r)},${lift(+g)},${lift(+b)}`)
-  : Array.isArray(v) ? v.map(brighter) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, brighter(x)])) : v;
+// подложка серая и приглушённая (курьер 01.01: рыжая, на ней плохо видно синее): яркость растянута вокруг фона, цвет убран
+const BG = 40, GAIN = 2, TOP = 112;
+const gray = (r, g, b) => Math.round(Math.max(0, Math.min(TOP, BG + (.3 * r + .59 * g + .11 * b - BG) * GAIN)));
+const calm = v => typeof v === "string" ? v.replace(/rgb(a?)\((\d+),\s*(\d+),\s*(\d+)/g, (_, a, r, g, b) => { const y = gray(+r, +g, +b); return `rgb${a}(${y},${y},${y}`; })
+  : Array.isArray(v) ? v.map(calm) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, calm(x)])) : v;
 
 // подложка не пришла: говорим об этом, иначе пустой фон не отличить от тёмной карты
 function watchTiles(m) {
@@ -103,8 +104,8 @@ async function createMap() {
   const style = await fetch(new URL(STYLE, OWN)).then(r => r.ok ? r.json() : Promise.reject()).catch(() => null);
   if (style) { style.sprite = OWN + "map1-sprite"; style.glyphs = OWN + "map1-font-{fontstack}-{range}.pbf"; }
   blank = !style;
-  // тёмный стиль OSM на телефоне почти не виден (курьер 01.01: «карты нет»): растягиваем яркость вокруг цвета фона
-  for (const l of style?.layers || []) if (l.type !== "symbol") l.paint = brighter(l.paint || {});
+  // родной тёмный стиль OSM почти не виден и пёстрый: перекрашиваем всё, кроме подписей
+  for (const l of style?.layers || []) if (l.type !== "symbol") l.paint = calm(l.paint || {});
   // номера домов курьеру нужны
   const house = style?.layers.find(l => l.id === "label-address-housenumber");
   if (house) { house.minzoom = 16; house.layout["text-size"] = 12; house.paint["text-color"] = "rgba(220,216,210,.85)"; }
