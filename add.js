@@ -317,6 +317,27 @@ export async function repair(houses) {
   return [...same.values()];
 }
 
+// Куда подъезжать: h.e — подъезды дома из OpenStreetMap, h.s — точки остановки у нужных подъездов по порядку.
+// Нет подъездов на карте — едем к самому дому
+let doors;
+const entranceOf = a => +(a.where.match(/подъезд (\d+)/) || [])[1] || 0;
+export async function addDoors(houses) {
+  doors ??= await fetch(new URL("entrances.json", import.meta.url)).then(r => r.ok ? r.json() : undefined).catch(() => undefined);
+  if (!doors) return;
+  for (const h of houses) {
+    delete h.e; delete h.s;
+    if (!h.ll || !h.name.includes(", ")) continue;
+    const a = parseAddress("Москва, " + h.name.replace("пр-т", "проспект"));
+    const list = doors[fullStreet(a.street)]?.[houseKey(a.house)] || {};
+    const nums = [...new Set(h.a.map(entranceOf).filter(Boolean))].sort((x, y) => x - y).filter(n => list[n] && meters(list[n], h.ll) < 400);
+    if (!nums.length) continue;
+    h.e = Object.fromEntries(nums.map(n => [n, list[n]]));
+    // соседние подъезды (ближе 40 м) это одна остановка
+    h.s = nums.map(n => list[n]).reduce((s, p) => (s.length && meters(s.at(-1), p) <= 40 ? s : [...s, p]), []);
+  }
+}
+const enter = h => h.s?.[0] || h.ll, leave = h => h.s?.at(-1) || h.ll;
+
 // Правила порядка объезда (заданы курьером):
 // 1. в заказы с ограничением по времени успеваем к сроку; начинать с них не обязательно;
 // 2. по дороге к сроку берём всё, что успеваем, а не объезжаем срочные отдельно с возвратом;
@@ -343,19 +364,21 @@ const orders = h => h.a.length;
 
 // date: день доставки; до 12:00 и на будущий день считаем выезд в 12:00
 export async function order(houses, date, begin = DEPOT) {
+  await addDoors(houses);
   const known = houses.filter(h => h.ll), rest = houses.filter(h => !h.ll);
   if (known.length < 2) return [...known, ...rest];
   // точка 0 это начало пути (склад, а посреди смены последний выполненный дом), потом дома, последняя это склад
-  const pts = [begin, ...known.map(h => h.ll), DEPOT], back = pts.length - 1;
+  // у дома с подъездами две точки: куда въезжаем (pts) и откуда уезжаем (ends)
+  const pts = [begin, ...known.map(enter), DEPOT], ends = [begin, ...known.map(leave), DEPOT], back = pts.length - 1;
   // свой граф дорог: дворы дешевле больших улиц. Если точка вне района или файла нет, считаем по OSRM
-  const net = (await loadRoads())?.table(pts, DEPOT);
+  const net = (await loadRoads())?.table(ends, pts, DEPOT);
   let T = net?.time;
   if (!T) try { T = (await osrm("table/v1/driving/" + pts.map(p => p[1] + "," + p[0]).join(";") + "?annotations=duration")).durations; }
   // карта не ответила: считаем по прямой, 22 км/ч с крюком
   catch (e) { T = pts.map(a => pts.map(b => meters(a, b) * 1.35 / 22 * 3.6)); }
   const sides = pts.map(p => BARRIERS.map(line => side(p, line)));
   // что выбирать: «цена» дороги с перевесом дворов; сроки ниже считаются по настоящему времени T
-  const full = (net?.cost || T).map((row, i) => row.map((t, j) => t + METER * meters(pts[i], pts[j]) + CROSS * sides[i].filter((s, k) => s * sides[j][k] < 0).length));
+  const full = (net?.cost || T).map((row, i) => row.map((t, j) => t + METER * meters(ends[i], pts[j]) + CROSS * sides[i].filter((s, k) => s * sides[j][k] < 0).length));
   const C = full.slice(0, back).map(row => row.slice(0, back));
   const now = new Date(), today = date === now.toLocaleDateString("sv");
   const from = Math.max(12 * 3600, today ? now.getHours() * 3600 + now.getMinutes() * 60 : 0);
@@ -608,7 +631,7 @@ export async function buildRoute(files, progress) {
   return {
     expected: first.expected, count: all.length, noMap, date: shotDate(pages),
     houses: houses.map((h, i) => ({
-      name: h.name, ll: h.ll || null,
+      name: h.name, ll: h.ll || null, ...(h.s && { e: h.e, s: h.s }),
       a: h.a.sort((x, y) => x.p - y.p || y.fl - x.fl).map(({ p, fl, ...a }) => ({ ...a, n: ++n, h: i })),
     })),
   };

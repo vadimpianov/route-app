@@ -1,10 +1,10 @@
 // Карта маршрута на вкладке «Заказы»: номера как в списке, линия по дорогам в порядке объезда
-import { osrm, parseAddress, fullStreet, houseKey, DEPOT } from "./add.js";
+import { osrm, DEPOT } from "./add.js";
 import { loadRoads } from "./roads.js";
 const LEAFLET = "https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/";
 let box, map, layer, arrows, way_ = [], ready, seen = "", drawn = 0;
 const roads = new Map();
-let doors, doorLayer;
+let doorLayer;
 const CLOSE = 16; // с этого масштаба видны подъезды
 
 // мелкие редкие стрелки по ходу линии: раз в STEP пикселей экрана, поэтому при смене масштаба расставляются заново
@@ -26,17 +26,10 @@ function drawArrows() {
 }
 
 // координаты нужных подъездов дома; номера без координат возвращаются отдельно
-async function entrancesOf(p) {
-  doors ??= fetch(new URL("entrances.json", import.meta.url)).then(r => r.ok ? r.json() : {}).catch(() => { doors = null; return {}; });
-  const a = parseAddress("Москва, " + p.name.replace("пр-т", "проспект"));
-  const list = (await doors)[fullStreet(a.street)]?.[houseKey(a.house)] || {};
-  return { found: p.ent.filter(n => list[n]).map(n => ({ n, ll: list[n] })), lost: p.ent.filter(n => !list[n]) };
-}
-
+const entrancesOf = p => ({ found: p.ent.filter(n => p.e?.[n]).map(n => ({ n, ll: p.e[n] })), lost: p.ent.filter(n => !p.e?.[n]) });
 // один мелкий значок «п1» на месте подъезда
-async function drawDoors(way, turn) {
-  const L = window.L, all = await Promise.all(way.map(entrancesOf));
-  if (turn !== drawn) return;
+function drawDoors(way) {
+  const L = window.L, all = way.map(entrancesOf);
   const mark = (ll, text, anchor) => L.marker(ll, { interactive: false, zIndexOffset: 20000, icon: L.divIcon({ className: "", iconSize: [44, 15], iconAnchor: anchor, html: `<div style="text-align:center"><span class="door">${text}</span></div>` }) }).addTo(doorLayer);
   way.forEach((p, i) => {
     const { found, lost } = all[i];
@@ -94,7 +87,7 @@ export async function showMap(root, points, here) {
   if (!way.length) return;
   L.marker(DEPOT, { interactive: false, icon: L.divIcon({ className: "", iconSize: [60, 22], html: '<div style="text-align:center"><span class="door">склад</span></div>' }) }).addTo(layer);
   // пока ничего не выполнено, линия начинается на складе; заканчивается на нём всегда
-  const path = [...(way.length === points.length ? [DEPOT] : []), ...way.map(p => p.ll), DEPOT];
+  const path = [...(way.length === points.length ? [DEPOT] : []), ...way.flatMap(p => p.s || [p.ll]), DEPOT];
   const key = path.map(p => p[1] + "," + p[0]).join(";");
   const line = (pts, dashArray) => L.polyline(pts, { color: "#2458f6", weight: 7, opacity: .9, dashArray }).addTo(layer);
   // пока дороги не пришли (или не пришли вовсе), соединяем напрямую пунктиром
@@ -110,5 +103,5 @@ export async function showMap(root, points, here) {
     line(way_ = roads.get(key));
     drawArrows();
   } catch (e) {}
-  if (turn === drawn) await drawDoors(way, turn);
+  if (turn === drawn) drawDoors(way);
 }

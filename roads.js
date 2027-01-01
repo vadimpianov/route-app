@@ -4,8 +4,9 @@
 // классы дорог: 0 двор, 1 тихая улица, 2 районная, 3 большая, 4 проспект/шоссе, 5 грунтовка
 const SPEED = [15, 25, 40, 50, 60, 8].map(v => v / 3.6); // м/с без пробок: для времени
 const PREF = [1, 1, 1.25, 1.5, 1.6, 3];                 // «цена» метра: для выбора дороги
-const HOME = [2.5, 2.2, 2.2, 0.9, 0.7, 5];             // обратно на склад едем поздно: по крупным дорогам, не дворами
+const HOME = [2.5, 2.2, 1, 1, 1, 5];                   // обратно на склад едем поздно: по улицам, не дворами
 const SEC = 0.12;                                       // сек за метр «цены» (около 30 км/ч)
+const ARCH = 60;                                        // надбавка за арку (сек): лучше объехать снаружи, даже на 300 м дальше
 const CLOSED = 5;                                       // проезд с запретом в OSM: во сколько раз дороже
 const GATE = [0, 90, 400, 3000];                        // штраф в цене: ничего, шлагбаум/ворота, закрытые, столбики
 const WAIT = [0, 20, 40, 120];                          // сколько на них теряется времени, сек
@@ -22,10 +23,10 @@ export function router(data) {
     line.push(at(b));
     const along = [0];
     for (let k = 1; k < line.length; k++) along.push(along[k - 1] + meters(line[k - 1], line[k]));
-    const len = along.at(-1), closed = flags & 2 ? CLOSED : 1;
+    const len = along.at(-1), closed = flags & 2 ? CLOSED : 1, arch = flags & 4 ? ARCH : 0;
     out[a].push(2 * i); degree[a]++; degree[b]++;
     if (!(flags & 1)) out[b].push(2 * i + 1);
-    return { a, b, cls, flags, line, along, len, cost: len * PREF[cls] * closed * SEC, home: len * HOME[cls] * closed * SEC, time: len / SPEED[cls] };
+    return { a, b, cls, flags, line, along, len, cost: len * PREF[cls] * closed * SEC + arch, home: len * HOME[cls] * closed * SEC + arch, time: len / SPEED[cls] };
   });
   const from = d => d & 1 ? E[d >> 1].b : E[d >> 1].a, to = d => d & 1 ? E[d >> 1].a : E[d >> 1].b;
   const bearing = (p, q) => Math.atan2((q[1] - p[1]) * 62600, (q[0] - p[0]) * 111200);
@@ -74,7 +75,7 @@ export function router(data) {
       const e = E[i], s = e.line[k - 1], q = e.line[k];
       const dx = (q[0] - s[0]) * 111200, dy = (q[1] - s[1]) * 62600, px = (p[0] - s[0]) * 111200, py = (p[1] - s[1]) * 62600;
       const t = Math.max(0, Math.min(1, (px * dx + py * dy) / (dx * dx + dy * dy || 1)));
-      const dist = Math.hypot(px - t * dx, py - t * dy), score = dist + (e.cls >= 2 ? 40 : 0) + (e.flags & 2 ? 25 : 0) + (e.cls === 5 ? 60 : 0);
+      const dist = Math.hypot(px - t * dx, py - t * dy), score = dist + (e.cls >= 2 ? 40 : 0) + (e.flags & 2 ? 25 : 0) + (e.flags & 4 ? 40 : 0) + (e.cls === 5 ? 60 : 0);
       if (!best || score < best.score) best = { score, dist, i, frac: (e.along[k - 1] + t * (e.along[k] - e.along[k - 1])) / (e.len || 1), point: [s[0] + t * (q[0] - s[0]), s[1] + t * (q[1] - s[1])], seg: k };
     }
     return best && best.dist < 400 ? best : null;
@@ -148,13 +149,13 @@ export function router(data) {
   const isHome = (p, home) => !!home && p[0] === home[0] && p[1] === home[1];
 
   return {
-    // матрица между точками [lat, lon]: time сек без пробок, cost с предпочтением дорог. null: точка вне графа
-    table(points, home) {
-      const s = snapAll(points);
-      if (!s) return null;
-      const homes = points.map(p => isHome(p, home));
-      const rows = s.map(a => {
-        const row = search(a, s.filter((_, i) => !homes[i])), back = homes.includes(true) ? search(a, s.filter((_, i) => homes[i]), "home") : [];
+    // матрица «откуда → куда» [lat, lon]: time сек без пробок, cost с предпочтением дорог. null: точка вне графа
+    table(starts, ends, home) {
+      const a = snapAll(starts), b = snapAll(ends);
+      if (!a || !b) return null;
+      const homes = ends.map(p => isHome(p, home));
+      const rows = a.map(from => {
+        const row = search(from, b.filter((_, i) => !homes[i])), back = homes.includes(true) ? search(from, b.filter((_, i) => homes[i]), "home") : [];
         let i = 0, j = 0;
         return homes.map(h => h ? back[j++] : row[i++]);
       });
