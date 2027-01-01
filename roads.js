@@ -4,6 +4,7 @@
 // классы дорог: 0 двор, 1 тихая улица, 2 районная, 3 большая, 4 проспект/шоссе, 5 грунтовка
 const SPEED = [15, 25, 40, 50, 60, 8].map(v => v / 3.6); // м/с без пробок: для времени
 const PREF = [1, 1, 1.25, 1.5, 1.6, 3];                 // «цена» метра: для выбора дороги
+const HOME = [2.5, 2.2, 2.2, 0.9, 0.7, 5];             // обратно на склад едем поздно: по крупным дорогам, не дворами
 const SEC = 0.12;                                       // сек за метр «цены» (около 30 км/ч)
 const CLOSED = 5;                                       // проезд с запретом в OSM: во сколько раз дороже
 const GATE = [0, 90, 400, 3000];                        // штраф в цене: ничего, шлагбаум/ворота, закрытые, столбики
@@ -24,7 +25,7 @@ export function router(data) {
     const len = along.at(-1), closed = flags & 2 ? CLOSED : 1;
     out[a].push(2 * i); degree[a]++; degree[b]++;
     if (!(flags & 1)) out[b].push(2 * i + 1);
-    return { a, b, cls, flags, line, along, len, cost: len * PREF[cls] * closed * SEC, time: len / SPEED[cls] };
+    return { a, b, cls, flags, line, along, len, cost: len * PREF[cls] * closed * SEC, home: len * HOME[cls] * closed * SEC, time: len / SPEED[cls] };
   });
   const from = d => d & 1 ? E[d >> 1].b : E[d >> 1].a, to = d => d & 1 ? E[d >> 1].a : E[d >> 1].b;
   const bearing = (p, q) => Math.atan2((q[1] - p[1]) * 62600, (q[0] - p[0]) * 111200);
@@ -81,7 +82,7 @@ export function router(data) {
 
   // Дейкстра по отрезкам (так учитываются повороты) от одной точки сразу до нескольких
   const N = 2 * E.length, D = new Float64Array(N), T = new Float64Array(N), M = new Float64Array(N), P = new Int32Array(N);
-  function search(src, targets) {
+  function search(src, targets, w = "cost") {
     D.fill(Infinity);
     const heap = [], push = (c, d) => {
       let i = heap.length;
@@ -107,8 +108,8 @@ export function router(data) {
     for (const d of [2 * src.i, 2 * src.i + 1]) {
       if (d & 1 && e.flags & 1) continue;
       const done = d & 1 ? 1 - src.frac : src.frac, rest = 1 - done;
-      for (const [n, f] of wanted.get(d) || []) if (f >= done) offer(n, e.cost * (f - done), e.time * (f - done), e.len * (f - done), -1, d);
-      D[d] = e.cost * rest; T[d] = e.time * rest; M[d] = e.len * rest; P[d] = -1; push(D[d], d);
+      for (const [n, f] of wanted.get(d) || []) if (f >= done) offer(n, e[w] * (f - done), e.time * (f - done), e.len * (f - done), -1, d);
+      D[d] = e[w] * rest; T[d] = e.time * rest; M[d] = e.len * rest; P[d] = -1; push(D[d], d);
     }
     while (heap.length) {
       const [c, d] = pop();
@@ -118,8 +119,8 @@ export function router(data) {
         const x = turn(d, n);
         if (!x) continue;
         const s = E[n >> 1], cost = c + x[0], time = T[d] + x[1];
-        for (const [k, f] of wanted.get(n) || []) offer(k, cost + s.cost * f, time + s.time * f, M[d] + s.len * f, d, n);
-        if (cost + s.cost < D[n]) { D[n] = cost + s.cost; T[n] = time + s.time; M[n] = M[d] + s.len; P[n] = d; push(D[n], n); }
+        for (const [k, f] of wanted.get(n) || []) offer(k, cost + s[w] * f, time + s.time * f, M[d] + s.len * f, d, n);
+        if (cost + s[w] < D[n]) { D[n] = cost + s[w]; T[n] = time + s.time; M[n] = M[d] + s.len; P[n] = d; push(D[n], n); }
       }
     }
     return best;
@@ -143,22 +144,30 @@ export function router(data) {
     return s.every(Boolean) ? s : null;
   }
 
+  // путь в точку home (склад) выбирается по крупным дорогам
+  const isHome = (p, home) => !!home && p[0] === home[0] && p[1] === home[1];
+
   return {
-    // матрица между точками [lat, lon]: time сек без пробок, cost с предпочтением дворов. null: точка вне графа
-    table(points) {
+    // матрица между точками [lat, lon]: time сек без пробок, cost с предпочтением дорог. null: точка вне графа
+    table(points, home) {
       const s = snapAll(points);
       if (!s) return null;
-      const rows = s.map(a => search(a, s));
+      const homes = points.map(p => isHome(p, home));
+      const rows = s.map(a => {
+        const row = search(a, s.filter((_, i) => !homes[i])), back = homes.includes(true) ? search(a, s.filter((_, i) => homes[i]), "home") : [];
+        let i = 0, j = 0;
+        return homes.map(h => h ? back[j++] : row[i++]);
+      });
       if (rows.some(r => r.some(x => !x))) return null;
       return { time: rows.map(r => r.map(x => x.time)), cost: rows.map(r => r.map(x => x.cost)), meters: rows.map(r => r.map(x => x.len)) };
     },
     // путь через точки по порядку: legs {time, meters, line, barriers}
-    path(points) {
+    path(points, home) {
       const s = snapAll(points);
       if (!s) return null;
       const legs = [];
       for (let k = 1; k < s.length; k++) {
-        const a = s[k - 1], b = s[k], [r] = search(a, [b]);
+        const a = s[k - 1], b = s[k], [r] = search(a, [b], isHome(points[k], home) ? "home" : "cost");
         if (!r) return null;
         const chain = [];
         for (let d = r.prev; d >= 0; d = P[d]) chain.unshift(d);

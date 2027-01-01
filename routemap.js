@@ -102,7 +102,7 @@ export async function showMap(root, points, here) {
   try {
     if (!roads.has(key)) {
       // своя дорога дворами; вне района или без файла — как раньше, по OSRM
-      const own = (await loadRoads())?.path(path);
+      const own = (await loadRoads())?.path(path, DEPOT);
       roads.set(key, own ? own.flatMap(l => l.line) : (await osrm("route/v1/driving/" + key + "?overview=full&geometries=geojson")).routes[0].geometry.coordinates.map(([x, y]) => [y, x]));
     }
     if (turn !== drawn) return;

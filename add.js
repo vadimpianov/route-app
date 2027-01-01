@@ -284,6 +284,17 @@ export async function osrm(path) {
   throw new Error("нет времени в пути");
 }
 
+// точки уже загруженного списка берём из свежей карты домов; далеко переехавшие не трогаем
+export async function refit(houses) {
+  const todo = houses.filter(h => h.ll && h.name.includes(", "));
+  const copy = todo.map(h => {
+    const a = parseAddress("Москва, " + h.name.replace("пр-т", "проспект"));
+    return { street: a.street, house: a.house, name: h.name };
+  });
+  await locate(copy);
+  todo.forEach((h, i) => { if (copy[i].ll && meters(copy[i].ll, h.ll) < 150) h.ll = copy[i].ll; });
+}
+
 // чиним уже загруженный список: ищем дома без координат и с мусором в адресе, склеиваем совпавшие
 export async function repair(houses) {
   const todo = houses.filter(h => h.name.includes(", ") && (!h.ll || /\/|квартира|офис/i.test(h.name)));
@@ -335,7 +346,7 @@ export async function order(houses, date, begin = DEPOT) {
   // точка 0 это начало пути (склад, а посреди смены последний выполненный дом), потом дома, последняя это склад
   const pts = [begin, ...known.map(h => h.ll), DEPOT], back = pts.length - 1;
   // свой граф дорог: дворы дешевле больших улиц. Если точка вне района или файла нет, считаем по OSRM
-  const net = (await loadRoads())?.table(pts);
+  const net = (await loadRoads())?.table(pts, DEPOT);
   let T = net?.time;
   if (!T) try { T = (await osrm("table/v1/driving/" + pts.map(p => p[1] + "," + p[0]).join(";") + "?annotations=duration")).durations; }
   // карта не ответила: считаем по прямой, 22 км/ч с крюком
