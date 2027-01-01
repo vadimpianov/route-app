@@ -20,7 +20,7 @@ function arrow() {
 // дорога туда и обратно — две линии: каждая сдвинута вправо по своему ходу
 const SHIFT = [13, 3, 17, 5]; // [масштаб, сдвиг в пикселях, ...]
 const shift = f => ["interpolate", ["linear"], ["zoom"], SHIFT[0], f(SHIFT[1]), SHIFT[2], f(SHIFT[3])];
-// на развороте линию режем: сдвиг в вершине на 180° рисует шипы
+// на развороте линию режем (сдвиг в вершине на 180° рисует шипы), а концы соединяем кольцом: маршрут сплошной
 function turns(pts) {
   const k = Math.cos(DEPOT[0] * Math.PI / 180), parts = [[]];
   let dir;
@@ -35,13 +35,20 @@ function turns(pts) {
   }
   return parts.filter(part => part.length > 1);
 }
-const setLine = (id, pts) => map.getSource(id).setData({ type: "FeatureCollection", features: (id === "route" ? turns(pts) : pts.length > 1 ? [pts] : []).map(part => ({ type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: part.map(lngLat) } })) });
+const collection = (type, list) => ({ type: "FeatureCollection", features: list.map(c => ({ type: "Feature", properties: {}, geometry: { type, coordinates: c } })) });
+function setLine(id, pts) {
+  const parts = id === "route" ? turns(pts) : pts.length > 1 ? [pts] : [];
+  map.getSource(id).setData(collection("LineString", parts.map(part => part.map(lngLat))));
+  if (id === "route") map.getSource("turns").setData(collection("Point", parts.slice(1).map(part => lngLat(part[0]))));
+}
 function addLines() {
   map.addImage("route-arrow", arrow(), { pixelRatio: 2 });
-  const paint = { "line-color": "#2458f6", "line-width": 7, "line-opacity": .9 };
-  for (const id of ["straight", "route"]) map.addSource(id, { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+  const paint = { "line-color": "#2458f6", "line-width": 7 };
+  for (const id of ["straight", "route", "turns"]) map.addSource(id, { type: "geojson", data: { type: "FeatureCollection", features: [] } });
   map.addLayer({ id: "straight", type: "line", source: "straight", paint: { ...paint, "line-dasharray": [.6, 1.1] } });
   map.addLayer({ id: "route", type: "line", source: "route", layout: { "line-cap": "round", "line-join": "round" }, paint: { ...paint, "line-width": shift(n => n + 1), "line-offset": shift(n => n) } });
+  // радиус кольца равен сдвигу: на нём лежат концы обеих половин
+  map.addLayer({ id: "route-turns", type: "circle", source: "turns", paint: { "circle-opacity": 0, "circle-radius": shift(n => (n - 1) / 2), "circle-stroke-width": shift(n => n + 1), "circle-stroke-color": "#2458f6" } });
   // сдвиг значка задаётся до масштабирования, поэтому делим на icon-size
   map.addLayer({ id: "route-arrows", type: "symbol", source: "route", layout: { "symbol-placement": "line", "symbol-spacing": 80, "icon-image": "route-arrow", "icon-size": .7, "icon-offset": shift(n => ["literal", [0, n / .7]]), "icon-allow-overlap": true, "icon-ignore-placement": true } });
 }
