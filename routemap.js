@@ -4,7 +4,7 @@ import { loadRoads } from "./roads.js";
 // MapLibre лежит рядом с приложением (vendor/), тайлы векторные, с самого openstreetmap.org (идут через Fastly, не Cloudflare)
 // стиль, шрифты и значки тоже наши (vendor/map1-*): сторонним сайтам OSM их не отдаёт, открыты только тайлы
 const LIB = "./maplibre-gl-6.23.1", STYLE = "./map1-style.json", OWN = new URL("./", import.meta.url).href;
-const BLANK = { version: 8, sources: {}, layers: [{ id: "background", type: "background", paint: { "background-color": "#303030" } }] };
+const BLANK = { version: 8, sources: {}, layers: [{ id: "background", type: "background", paint: { "background-color": "#222222" } }] };
 let box, map, gl, loaded, blank, ready, seen = "", drawn = 0, marks = [];
 const roads = new Map();
 const CLOSE = 15; // с этого масштаба видны подъезды (масштаб MapLibre на единицу меньше, чем у растровых карт)
@@ -106,6 +106,9 @@ async function createMap() {
   blank = !style;
   // родной тёмный стиль OSM почти не виден и пёстрый: перекрашиваем всё, кроме подписей
   for (const l of style?.layers || []) if (l.type !== "symbol") l.paint = calm(l.paint || {});
+  // фон темнее домов и дорог (курьер 01.01)
+  const back = style?.layers.find(l => l.type === "background");
+  if (back) back.paint["background-color"] = BLANK.layers[0].paint["background-color"];
   // номера домов курьеру нужны
   const house = style?.layers.find(l => l.id === "label-address-housenumber");
   if (house) { house.minzoom = 16; house.layout["text-size"] = 12; house.paint["text-color"] = "rgba(220,216,210,.85)"; }
