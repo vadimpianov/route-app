@@ -2,7 +2,8 @@
 import { osrm, DEPOT } from "./add.js";
 import { loadRoads } from "./roads.js";
 // MapLibre лежит рядом с приложением (vendor/), тайлы векторные, с самого openstreetmap.org (идут через Fastly, не Cloudflare)
-const LIB = "./maplibre-gl-6.23.1", STYLE = "https://vector.openstreetmap.org/styles/shortbread/eclipse.json";
+// стиль, шрифты и значки тоже наши (vendor/map1-*): сторонним сайтам OSM их не отдаёт, открыты только тайлы
+const LIB = "./maplibre-gl-6.23.1", STYLE = "./map1-style.json", OWN = new URL("./", import.meta.url).href;
 const BLANK = { version: 8, sources: {}, layers: [{ id: "background", type: "background", paint: { "background-color": "#282725" } }] };
 let box, map, gl, loaded, blank, ready, seen = "", drawn = 0, marks = [];
 const roads = new Map();
@@ -99,7 +100,8 @@ function watchTiles(m) {
 
 // без связи и копии стиля остаётся пустой фон с номерами и линией
 async function createMap() {
-  const style = await fetch(STYLE).then(r => r.ok ? r.json() : Promise.reject()).catch(() => null);
+  const style = await fetch(new URL(STYLE, OWN)).then(r => r.ok ? r.json() : Promise.reject()).catch(() => null);
+  if (style) { style.sprite = OWN + "map1-sprite"; style.glyphs = OWN + "map1-font-{fontstack}-{range}.pbf"; }
   blank = !style;
   // тёмный стиль OSM на телефоне почти не виден (курьер 01.01: «карты нет»): растягиваем яркость вокруг цвета фона
   for (const l of style?.layers || []) if (l.type !== "symbol") l.paint = brighter(l.paint || {});
