@@ -233,8 +233,8 @@ async function locate(groups) {
 }
 
 // порядок объезда: старт фиксирован, конец свободный; перестановки и развороты участков
-export function shortest(T, start) {
-  const n = T.length, cost = p => p.reduce((s, x, i) => (i ? s + T[p[i - 1]][x] : 0), 0);
+export function shortest(T, start, extra) {
+  const n = T.length, cost = p => p.reduce((s, x, i) => (i ? s + T[p[i - 1]][x] : 0), extra ? extra(p) : 0);
   let best = null, bestCost = Infinity, seed = 1;
   const rnd = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
   for (let t = 0; t < 40; t++) {
@@ -288,22 +288,58 @@ export async function repair(houses) {
   return [...same.values()];
 }
 
-export async function order(houses) {
+// Правила порядка объезда (заданы курьером):
+// 1. заказы с ограничением по времени главные: начинаем с самого срочного, в остальные успеваем к сроку;
+// 2. по дороге к сроку берём всё, что успеваем, а не объезжаем срочные отдельно с возвратом;
+// 3. стороны ул. Островитянова это разные группы: сначала заканчиваем одну, потом переезжаем.
+// Черта улицы (долгота, широта) из OpenStreetMap
+const BARRIERS = [[[37.4797,55.64976],[37.48225,55.64894],[37.4848,55.64717],[37.48735,55.64651],[37.4899,55.64558],[37.49244,55.64457],[37.49499,55.64366],[37.49754,55.64234],[37.50009,55.64172],[37.50264,55.64041],[37.50519,55.63959],[37.50774,55.63869],[37.51029,55.63736],[37.51284,55.63654],[37.51539,55.63564],[37.51794,55.63497],[37.52049,55.63426],[37.52304,55.63376],[37.52559,55.63332],[37.52814,55.63255],[37.53068,55.632],[37.53323,55.63167],[37.53578,55.63185],[37.53833,55.63219],[37.54088,55.63267]]];
+const CROSS = 1200, METER = 0.2; // штраф за переезд на другую сторону (сек) и вес расстояния (сек за метр)
+// те же нормы, что MODEL в route.html, в минутах
+const NORM = { order: 7, entrance: 10, park: 3 };
+
+// с какой стороны улицы точка: 1 севернее, -1 южнее, 0 улица рядом с ней не проходит
+export function side([lat, lon], line) {
+  const i = line.findIndex(p => p[0] >= lon);
+  if (i < 0 || lon < line[0][0]) return 0;
+  const a = line[Math.max(i - 1, 0)], b = line[i], y = a[1] + (b[1] - a[1]) * (b[0] === a[0] ? 0 : (lon - a[0]) / (b[0] - a[0]));
+  return lat > y ? 1 : -1;
+}
+const meters = (a, b) => Math.hypot((a[0] - b[0]) * 111000, (a[1] - b[1]) * 63000);
+const due = h => Math.min(...h.a.filter(a => a.late).map(a => { const [x, y] = (a.till || "18:00").split(":"); return x * 3600 + y * 60; }));
+const orders = h => h.a.length;
+
+// date: день доставки; до 12:00 и на будущий день считаем выезд в 12:00
+export async function order(houses, date) {
   const known = houses.filter(h => h.ll), rest = houses.filter(h => !h.ll);
   if (known.length < 3) return [...known, ...rest];
   let T;
   try { T = (await osrm("table/v1/driving/" + known.map(h => h.ll[1] + "," + h.ll[0]).join(";") + "?annotations=duration")).durations; }
-  // карта не ответила: порядок по расстоянию напрямую всё равно лучше порядка со скринов
-  catch (e) { T = known.map(a => known.map(b => Math.hypot((a.ll[0] - b.ll[0]) * 111, (a.ll[1] - b.ll[1]) * 63))); }
-  // старт: самое раннее ограничение по времени (из них больше мест), иначе первый в списке приложения
-  const urgency = h => Math.min(...h.a.map(a => (a.late ? +(a.till || "18:00").replace(":", "") : 9999)));
+  // карта не ответила: считаем по прямой, 22 км/ч с крюком
+  catch (e) { T = known.map(a => known.map(b => meters(a.ll, b.ll) * 1.35 / 22 * 3.6)); }
+  const sides = known.map(h => BARRIERS.map(line => side(h.ll, line)));
+  const C = T.map((row, i) => row.map((t, j) => t + METER * meters(known[i].ll, known[j].ll) + CROSS * sides[i].filter((s, k) => s * sides[j][k] < 0).length));
+  // старт: самый ранний срок (из равных где больше заказов), без сроков первый в списке приложения
   let start = 0;
   known.forEach((h, i) => {
-    const d = urgency(h) - urgency(known[start]);
-    const more = h.a.reduce((s, a) => s + a.q, 0) > known[start].a.reduce((s, a) => s + a.q, 0);
-    if (d < 0 || (d === 0 && urgency(h) < 9999 && more)) start = i;
+    const d = due(h) - due(known[start]);
+    if (d < 0 || (d === 0 && d !== Infinity && orders(h) > orders(known[start]))) start = i;
   });
-  return [...shortest(T, start).map(i => known[i]), ...rest];
+  const now = new Date(), today = date === now.toLocaleDateString("sv");
+  const from = Math.max(12 * 3600, today ? now.getHours() * 3600 + now.getMinutes() * 60 : 0);
+  const limits = known.map(due), stay = known.map(h => (NORM.park + NORM.order * orders(h) + NORM.entrance * (new Set(h.a.map(a => (a.where.match(/подъезд (\d+)/) || [])[1])).size - 1)) * 60);
+  // опоздание к сроку в сто раз дороже лишней дороги
+  const late = !limits.some(Number.isFinite) ? null : p => {
+    let t = from, over = 0;
+    for (let i = 0; i < p.length; i++) {
+      const x = p[i];
+      if (i) t += T[p[i - 1]][x] * (t >= 17 * 3600 && t < 20 * 3600 ? 1.5 : 1.2);
+      if (t + (NORM.park + NORM.order) * 60 > limits[x]) over += t + (NORM.park + NORM.order) * 60 - limits[x];
+      t += stay[x];
+    }
+    return over * 100;
+  };
+  return [...shortest(C, start, late).map(i => known[i]), ...rest];
 }
 
 const nameOf = (street, house) => street.replace(/^улица\s+/i, "").replace("проспект", "пр-т") + ", " + houseKey(house).replace(/(\d[а-я]?)к/, "$1 к");
@@ -510,7 +546,7 @@ export async function buildRoute(files, progress) {
   }
   merged.sort((a, b) => groups.indexOf(a) - groups.indexOf(b));
   let houses = merged;
-  try { houses = await order(merged); } catch (e) {}
+  try { houses = await order(merged, shotDate(pages)); } catch (e) {}
   const noMap = merged.filter(g => !g.ll).length;
   let n = 0;
   return {
