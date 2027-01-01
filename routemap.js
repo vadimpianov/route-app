@@ -4,7 +4,7 @@ import { loadRoads } from "./roads.js";
 // MapLibre лежит рядом с приложением (vendor/), тайлы векторные, с самого openstreetmap.org (идут через Fastly, не Cloudflare)
 // стиль, шрифты и значки тоже наши (vendor/map1-*): сторонним сайтам OSM их не отдаёт, открыты только тайлы
 const LIB = "./maplibre-gl-6.23.1", STYLE = "./map1-style.json", OWN = new URL("./", import.meta.url).href;
-const BLANK = { version: 8, sources: {}, layers: [{ id: "background", type: "background", paint: { "background-color": "#282828" } }] };
+const BLANK = { version: 8, sources: {}, layers: [{ id: "background", type: "background", paint: { "background-color": "#303030" } }] };
 let box, map, gl, loaded, blank, ready, seen = "", drawn = 0, marks = [];
 const roads = new Map();
 const CLOSE = 15; // с этого масштаба видны подъезды (масштаб MapLibre на единицу меньше, чем у растровых карт)
@@ -85,8 +85,8 @@ const load = () => ready ??= (async () => {
 })();
 
 // подложка серая и приглушённая (курьер 01.01: рыжая, на ней плохо видно синее): яркость растянута вокруг фона, цвет убран
-const BG = 40, GAIN = 2, TOP = 112;
-const gray = (r, g, b) => Math.round(Math.max(0, Math.min(TOP, BG + (.3 * r + .59 * g + .11 * b - BG) * GAIN)));
+const BG = 40, BASE = 48, GAIN = 1.1, TOP = 88; // фон стиля, наш фон, контраст, самое светлое
+const gray = (r, g, b) => Math.round(Math.max(0, Math.min(TOP, BASE + (.3 * r + .59 * g + .11 * b - BG) * GAIN)));
 const calm = v => typeof v === "string" ? v.replace(/rgb(a?)\((\d+),\s*(\d+),\s*(\d+)/g, (_, a, r, g, b) => { const y = gray(+r, +g, +b); return `rgb${a}(${y},${y},${y}`; })
   : Array.isArray(v) ? v.map(calm) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, calm(x)])) : v;
 
