@@ -1,5 +1,6 @@
 // Карта маршрута на вкладке «Заказы»: номера как в списке, линия по дорогам в порядке объезда
 import { osrm, parseAddress, fullStreet, houseKey, DEPOT } from "./add.js";
+import { loadRoads } from "./roads.js";
 const LEAFLET = "https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/";
 let box, map, layer, ready, seen = "", drawn = 0;
 const roads = new Map();
@@ -77,7 +78,11 @@ export async function showMap(root, points, here) {
   // пока дороги не пришли (или не пришли вовсе), соединяем напрямую пунктиром
   const straight = roads.has(key) ? null : line(path, "4 8");
   try {
-    if (!roads.has(key)) roads.set(key, (await osrm("route/v1/driving/" + key + "?overview=full&geometries=geojson")).routes[0].geometry.coordinates.map(([x, y]) => [y, x]));
+    if (!roads.has(key)) {
+      // своя дорога дворами; вне района или без файла — как раньше, по OSRM
+      const own = (await loadRoads())?.path(path);
+      roads.set(key, own ? own.flatMap(l => l.line) : (await osrm("route/v1/driving/" + key + "?overview=full&geometries=geojson")).routes[0].geometry.coordinates.map(([x, y]) => [y, x]));
+    }
     if (turn !== drawn) return;
     straight?.remove();
     line(roads.get(key));

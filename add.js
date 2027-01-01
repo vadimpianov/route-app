@@ -1,5 +1,6 @@
 // Скрины из приложения -> дома в порядке объезда. Всё считается на телефоне,
 // наружу уходят только названия улиц (карты) и координаты домов (маршрут).
+import { loadRoads } from "./roads.js";
 const TESS = "https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js";
 
 const loadScript = src => new Promise((ok, fail) => {
@@ -333,12 +334,15 @@ export async function order(houses, date, begin = DEPOT) {
   if (known.length < 2) return [...known, ...rest];
   // точка 0 это начало пути (склад, а посреди смены последний выполненный дом), потом дома, последняя это склад
   const pts = [begin, ...known.map(h => h.ll), DEPOT], back = pts.length - 1;
-  let T;
-  try { T = (await osrm("table/v1/driving/" + pts.map(p => p[1] + "," + p[0]).join(";") + "?annotations=duration")).durations; }
+  // свой граф дорог: дворы дешевле больших улиц. Если точка вне района или файла нет, считаем по OSRM
+  const net = (await loadRoads())?.table(pts);
+  let T = net?.time;
+  if (!T) try { T = (await osrm("table/v1/driving/" + pts.map(p => p[1] + "," + p[0]).join(";") + "?annotations=duration")).durations; }
   // карта не ответила: считаем по прямой, 22 км/ч с крюком
   catch (e) { T = pts.map(a => pts.map(b => meters(a, b) * 1.35 / 22 * 3.6)); }
   const sides = pts.map(p => BARRIERS.map(line => side(p, line)));
-  const full = T.map((row, i) => row.map((t, j) => t + METER * meters(pts[i], pts[j]) + CROSS * sides[i].filter((s, k) => s * sides[j][k] < 0).length));
+  // что выбирать: «цена» дороги с перевесом дворов; сроки ниже считаются по настоящему времени T
+  const full = (net?.cost || T).map((row, i) => row.map((t, j) => t + METER * meters(pts[i], pts[j]) + CROSS * sides[i].filter((s, k) => s * sides[j][k] < 0).length));
   const C = full.slice(0, back).map(row => row.slice(0, back));
   const now = new Date(), today = date === now.toLocaleDateString("sv");
   const from = Math.max(12 * 3600, today ? now.getHours() * 3600 + now.getMinutes() * 60 : 0);
