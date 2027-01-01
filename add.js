@@ -102,6 +102,12 @@ export function parseCards(pages) {
     let cur = null;
     const close = () => {
       if (!cur) return;
+      if (cur.lines.some(l => /Размещение|постамат|Хаб[_\s]|Москва_/i.test(l.text))) {
+        if (!/Москва/i.test(cur.addr)) { cur = null; return; }
+        const at = cur.addr.replace(/^[\s\S]*Москва\s*[,.]/i, "").replace(/[^а-яё\d]/gi, "").toLowerCase();
+        cur.c = "hub" + [...at].reduce((n, ch) => (n * 31 + ch.charCodeAt(0)) % 100000, 7);
+        cur.weak = false; cur.who = "Постамат";
+      }
       if (cur.c === "?") {
         if (!/^Москва/i.test(cur.addr)) { cur = null; return; }
         cur.c = "?" + [...cur.addr].reduce((n, ch) => (n * 31 + ch.charCodeAt(0)) % 1000, 7);
@@ -509,6 +515,12 @@ export function unite(first, second) {
   return cards;
 }
 
+// карточка без номера, повторяющая прочитанную (тот же дом, квартира и количество), это она же
+export function dropEchoes(cards) {
+  const key = c => { const a = parseAddress(c.addr); return [houseKey(a.street + a.house), a.p, a.kv].join("|"); };
+  return cards.filter(c => c.c[0] !== "?" || !cards.some(o => o !== c && o.c[0] !== "?" && key(o) === key(c) && (!c.q || o.q === c.q || o.c.startsWith("hub"))));
+}
+
 // дата маршрута из шапки приложения: «29 декабря, МСК_…»
 const MONTHS = ["января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"];
 export function shotDate(pages, now = new Date()) {
@@ -528,10 +540,11 @@ export async function buildRoute(files, progress) {
   const { cards, expected } = first;
   // второй проход в другом масштабе: добирает пропущенное и проверяет этаж с квартирой
   const more = parseCards(await readShots(files, t => progress("Перепроверяю. " + t), 2400));
-  const all = unite(cards, more.cards);
+  let all = unite(cards, more.cards);
   await verify(all, more.cards);
   progress("Перепроверяю адреса по карте…");
   await recheck(all);
+  all = dropEchoes(all);
   first.expected ||= more.expected;
   if (!all.length) throw new Error("на скринах не нашлось заказов");
   const groups = group(all);

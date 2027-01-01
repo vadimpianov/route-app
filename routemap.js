@@ -14,37 +14,16 @@ async function entrancesOf(p) {
   return { found: p.ent.filter(n => list[n]).map(n => ({ n, ll: list[n] })), lost: p.ent.filter(n => !list[n]) };
 }
 
-// ближайшая к точке точка линии
-function nearest(line, [lat, lon]) {
-  const k = Math.cos(lat * Math.PI / 180);
-  let best = null, dist = Infinity;
-  for (let i = 1; i < line.length; i++) {
-    const [ay, ax] = line[i - 1], [by, bx] = line[i], dx = (bx - ax) * k, dy = by - ay;
-    const t = Math.max(0, Math.min(1, ((lon - ax) * k * dx + (lat - ay) * dy) / (dx * dx + dy * dy || 1)));
-    const q = [ay + dy * t, ax + (bx - ax) * t], d = Math.hypot((q[1] - lon) * k, q[0] - lat);
-    if (d < dist) { dist = d; best = q; }
-  }
-  return best;
-}
-
-// стрелка на синей линии в сторону подъезда и мелкая подпись у самого подъезда
-async function drawDoors(way, line, turn) {
+// один мелкий значок «п1» на месте подъезда
+async function drawDoors(way, turn) {
   const L = window.L, all = await Promise.all(way.map(entrancesOf));
   if (turn !== drawn) return;
-  const mark = (ll, html, size, anchor) => L.marker(ll, { interactive: false, zIndexOffset: 20000, icon: L.divIcon({ className: "", iconSize: size, iconAnchor: anchor, html }) }).addTo(doorLayer);
+  const mark = (ll, text, anchor) => L.marker(ll, { interactive: false, zIndexOffset: 20000, icon: L.divIcon({ className: "", iconSize: [44, 15], iconAnchor: anchor, html: `<div style="text-align:center"><span class="door">${text}</span></div>` }) }).addTo(doorLayer);
   way.forEach((p, i) => {
     const { found, lost } = all[i];
-    for (const e of found) {
-      const q = line && nearest(line, e.ll);
-      if (q) {
-        const deg = Math.atan2((e.ll[1] - q[1]) * Math.cos(q[0] * Math.PI / 180), e.ll[0] - q[0]) * 180 / Math.PI;
-        L.polyline([q, e.ll], { color: "#4a9cf8", weight: 1.5, dashArray: "3 4", interactive: false }).addTo(doorLayer);
-        mark(q, `<svg class="arrow" viewBox="0 0 12 12" style="rotate:${Math.round(deg)}deg"><path d="M6 0l5 11-5-3-5 3z"/></svg>`, [14, 14], [7, 7]);
-      }
-      mark(e.ll, `<span class="door">п.${e.n}</span>`, [30, 16], [15, 8]);
-    }
+    for (const e of found) mark(e.ll, "п" + e.n, [22, 7]);
     // координат подъезда на карте нет: номер подписываем под домом
-    if (lost.length) mark(p.ll, `<span class="door">п.${lost.join(", ")}</span>`, [60, 16], [30, -16]);
+    if (lost.length) mark(p.ll, "п" + lost.join(", "), [22, -14]);
   });
 }
 
@@ -89,7 +68,7 @@ export async function showMap(root, points, here) {
   }
   if (here) L.circleMarker(here, { radius: 7, color: "#fff", weight: 2, fillColor: "#1f9d55", fillOpacity: 1 }).addTo(layer);
   const turn = ++drawn;
-  if (way.length < 2) return drawDoors(way, null, turn);
+  if (way.length < 2) return drawDoors(way, turn);
   const key = way.map(p => p.ll[1] + "," + p.ll[0]).join(";");
   const line = (pts, dashArray) => L.polyline(pts, { color: "#2458f6", weight: 4, opacity: .9, dashArray }).addTo(layer);
   // пока дороги не пришли (или не пришли вовсе), соединяем напрямую пунктиром
@@ -100,5 +79,5 @@ export async function showMap(root, points, here) {
     straight?.remove();
     line(roads.get(key));
   } catch (e) {}
-  if (turn === drawn) await drawDoors(way, roads.get(key) || way.map(p => p.ll), turn);
+  if (turn === drawn) await drawDoors(way, turn);
 }
